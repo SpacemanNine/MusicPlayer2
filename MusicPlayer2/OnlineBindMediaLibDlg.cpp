@@ -80,6 +80,7 @@ BEGIN_MESSAGE_MAP(COnlineBindMediaLibDlg, CDialog)
     ON_BN_CLICKED(IDC_ONLINE_BIND_OK, &COnlineBindMediaLibDlg::OnBtnBindSelected)
     ON_NOTIFY(NM_DBLCLK, IDC_ONLINE_BIND_LIST, &COnlineBindMediaLibDlg::OnDblClkList)
     ON_NOTIFY(LVN_GETDISPINFO, IDC_ONLINE_BIND_LIST, &COnlineBindMediaLibDlg::OnGetDispInfo)
+    ON_NOTIFY(LVN_COLUMNCLICK, IDC_ONLINE_BIND_LIST, &COnlineBindMediaLibDlg::OnColumnClick)
 END_MESSAGE_MAP()
 
 BOOL COnlineBindMediaLibDlg::OnInitDialog()
@@ -203,6 +204,7 @@ void COnlineBindMediaLibDlg::LoadMediaLibItems()
             row.song = s;
             std::wstring reason;
             row.match_score = COnlineTrackMatcher::ScorePair(m_online_song, s, reason);
+            row.length_ms = s.length().toInt();
             row.file_name = CFilePathHelper(s.file_path).GetFileName();
 
             row.title_col = s.title.empty() ? row.file_name : s.title;
@@ -216,12 +218,12 @@ void COnlineBindMediaLibDlg::LoadMediaLibItems()
         }
     });
 
-    // 按与当前占位曲目的匹配度降序排列，最接近的本地曲目直接排在顶部
+    // 默认顺序：按与当前占位曲目的匹配度降序排列，最接近的本地曲目直接排在顶部
     std::stable_sort(m_all_items.begin(), m_all_items.end(),
         [](const MediaLibRowItem& a, const MediaLibRowItem& b) {
             if (a.match_score != b.match_score)
                 return a.match_score > b.match_score;
-            return a.title_col < b.title_col;
+            return CCommon::StringCompareInLocalLanguage(a.title_col, b.title_col, true) < 0;
         });
 }
 
@@ -264,6 +266,8 @@ void COnlineBindMediaLibDlg::ApplySearchFilter()
         }
     }
 
+    SortFilteredIndices();
+
     m_list.SetItemCountEx(static_cast<int>(m_filtered_indices.size()), LVSICF_NOINVALIDATEALL);
     if (!m_filtered_indices.empty())
     {
@@ -273,6 +277,81 @@ void COnlineBindMediaLibDlg::ApplySearchFilter()
     m_list.Invalidate();
     m_btn_ok.EnableWindow(!m_filtered_indices.empty() ? TRUE : FALSE);
     UpdateStatusText();
+}
+
+void COnlineBindMediaLibDlg::SortFilteredIndices()
+{
+    if (m_filtered_indices.size() < 2)
+        return;
+
+    if (m_sort_order == SORT_DEFAULT || m_sort_col < 0)
+    {
+        // m_all_items 始终保持默认排序（匹配度降序），按原下标排序即恢复默认顺序
+        std::sort(m_filtered_indices.begin(), m_filtered_indices.end());
+        return;
+    }
+
+    const int col = m_sort_col;
+    const bool asc = (m_sort_order == SORT_ASC);
+    std::stable_sort(m_filtered_indices.begin(), m_filtered_indices.end(),
+        [this, col, asc](int lhs_idx, int rhs_idx) {
+            const auto& a = m_all_items[lhs_idx];
+            const auto& b = m_all_items[rhs_idx];
+            int cmp = 0;
+            switch (col)
+            {
+            case 0: // 匹配度
+                cmp = (a.match_score < b.match_score) ? -1 : ((a.match_score > b.match_score) ? 1 : 0);
+                break;
+            case 1: // 标题
+                cmp = CCommon::StringCompareInLocalLanguage(a.title_col, b.title_col, true);
+                break;
+            case 2: // 艺术家
+                cmp = CCommon::StringCompareInLocalLanguage(a.artist_col, b.artist_col, true);
+                break;
+            case 3: // 唱片集
+                cmp = CCommon::StringCompareInLocalLanguage(a.album_col, b.album_col, true);
+                break;
+            case 4: // 时长
+                cmp = (a.length_ms < b.length_ms) ? -1 : ((a.length_ms > b.length_ms) ? 1 : 0);
+                break;
+            case 5: // 路径
+                cmp = CCommon::StringCompareInLocalLanguage(a.song.file_path, b.song.file_path, true);
+                break;
+            default:
+                break;
+            }
+            if (cmp != 0)
+                return asc ? (cmp < 0) : (cmp > 0);
+            // 相同值时按默认顺序（匹配度降序）稳定排列
+            return lhs_idx < rhs_idx;
+        });
+}
+
+void COnlineBindMediaLibDlg::UpdateHeaderSortIndicator()
+{
+    CHeaderCtrl* pHeader = m_list.GetHeaderCtrl();
+    if (pHeader == nullptr)
+        return;
+
+    int col_count = pHeader->GetItemCount();
+    for (int c = 0; c < col_count; ++c)
+    {
+        HDITEMW hdi{};
+        hdi.mask = HDI_FORMAT;
+        if (pHeader->GetItem(c, &hdi))
+        {
+            hdi.fmt &= ~(HDF_SORTUP | HDF_SORTDOWN);
+            if (c == m_sort_col)
+            {
+                if (m_sort_order == SORT_ASC)
+                    hdi.fmt |= HDF_SORTUP;
+                else if (m_sort_order == SORT_DESC)
+                    hdi.fmt |= HDF_SORTDOWN;
+            }
+            pHeader->SetItem(c, &hdi);
+        }
+    }
 }
 
 void COnlineBindMediaLibDlg::UpdateStatusText()
@@ -344,6 +423,67 @@ void COnlineBindMediaLibDlg::OnBtnBindSelected()
 void COnlineBindMediaLibDlg::OnDblClkList(NMHDR* pNMHDR, LRESULT* pResult)
 {
     ConfirmSelectedRow();
+    *pResult = 0;
+}
+
+void COnlineBindMediaLibDlg::OnColumnClick(NMHDR* pNMHDR, LRESULT* pResult)
+{
+    LPNMLISTVIEW pNMLV = reinterpret_cast<LPNMLISTVIEW>(pNMHDR);
+    if (pNMLV != nullptr)
+    {
+        int col = pNMLV->iSubItem;
+        // 记住当前选中的底层条目，排序后保持选中状态
+        int old_sel = m_list.GetNextItem(-1, LVNI_SELECTED);
+        int selected_all_idx = (old_sel >= 0 && old_sel < static_cast<int>(m_filtered_indices.size()))
+            ? m_filtered_indices[old_sel] : -1;
+
+        if (col != m_sort_col)
+        {
+            m_sort_col = col;
+            m_sort_order = SORT_ASC;
+        }
+        else if (m_sort_order == SORT_DEFAULT)
+        {
+            m_sort_order = SORT_ASC;
+        }
+        else if (m_sort_order == SORT_ASC)
+        {
+            m_sort_order = SORT_DESC;
+        }
+        else
+        {
+            m_sort_order = SORT_DEFAULT;
+            m_sort_col = -1;
+        }
+
+        SortFilteredIndices();
+        UpdateHeaderSortIndicator();
+
+        if (old_sel >= 0)
+            m_list.SetItemState(old_sel, 0, LVIS_SELECTED | LVIS_FOCUSED);
+
+        int new_sel = -1;
+        if (selected_all_idx >= 0)
+        {
+            for (int i = 0; i < static_cast<int>(m_filtered_indices.size()); ++i)
+            {
+                if (m_filtered_indices[i] == selected_all_idx)
+                {
+                    new_sel = i;
+                    break;
+                }
+            }
+        }
+        if (new_sel < 0 && !m_filtered_indices.empty())
+            new_sel = 0;
+
+        if (new_sel >= 0)
+        {
+            m_list.SetItemState(new_sel, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+            m_list.EnsureVisible(new_sel, FALSE);
+        }
+        m_list.Invalidate();
+    }
     *pResult = 0;
 }
 

@@ -25,10 +25,18 @@ protected:
         IDC_ONLINE_BIND_OK = 2307
     };
 
+    enum SortOrder
+    {
+        SORT_DEFAULT = 0,
+        SORT_ASC,
+        SORT_DESC
+    };
+
     struct MediaLibRowItem
     {
         SongInfo song;
         int match_score{};
+        int length_ms{};
         std::wstring title_col;
         std::wstring artist_col;
         std::wstring album_col;
@@ -44,18 +52,23 @@ protected:
     afx_msg void OnBtnBindSelected();
     afx_msg void OnDblClkList(NMHDR* pNMHDR, LRESULT* pResult);
     afx_msg void OnGetDispInfo(NMHDR* pNMHDR, LRESULT* pResult);
+    afx_msg void OnColumnClick(NMHDR* pNMHDR, LRESULT* pResult);
 
     DECLARE_MESSAGE_MAP()
 
 private:
     void LoadMediaLibItems();
     void ApplySearchFilter();
+    void SortFilteredIndices();
+    void UpdateHeaderSortIndicator();
     void UpdateStatusText();
     bool ConfirmSelectedRow();
 
     SongInfo m_online_song;
     std::vector<MediaLibRowItem> m_all_items;
     std::vector<int> m_filtered_indices;
+    int m_sort_col{ -1 };
+    SortOrder m_sort_order{ SORT_DEFAULT };
 
     std::wstring m_selected_local_path;
     int m_selected_cue_track{};
