@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include "OnlineTrackManager.h"
 #include "SongInfo.h"
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <shared_mutex>
@@ -31,6 +32,7 @@ struct SyncedPlaylistConfig
     std::wstring name;
     std::wstring source_path;           // json provider 源文件路径
     int special_type{};
+    int last_track_count{};             // 上次同步时的云端曲目数（用于刷新进度预估）
     std::int64_t last_sync_time{};
 };
 
@@ -44,7 +46,15 @@ struct OnlineSyncMergeStats
     int total_remote_count{};
 };
 
+struct OnlineSyncProgressEvent
+{
+    int percent{ -1 };          // 0..100 表示确定进度，-1 表示保持/不确定
+    std::wstring stage_text;    // 当前正在做什么（显示在进度条上方状态行）
+    std::wstring log_line;      // 可选：追加到过程日志的一行详情
+};
+
 using OnlineSyncProgressCallback = std::function<void(const std::wstring& status_text)>;
+using OnlineSyncDetailedCallback = std::function<void(const OnlineSyncProgressEvent& ev)>;
 
 class IOnlineSyncProvider
 {
@@ -63,6 +73,7 @@ public:
     std::wstring GetProviderName() const override { return L"ncm-cli"; }
     bool FetchPlaylists(std::vector<OnlinePlaylistInfo>& out_list, std::wstring& err_msg, OnlineSyncProgressCallback progress_cb = nullptr) override;
     bool FetchPlaylistTracks(const OnlinePlaylistInfo& playlist, std::vector<OnlineTrackMeta>& out_tracks, std::wstring& err_msg, OnlineSyncProgressCallback progress_cb = nullptr) override;
+    bool FetchPlaylistTracksDetailed(const OnlinePlaylistInfo& playlist, std::vector<OnlineTrackMeta>& out_tracks, std::wstring& err_msg, OnlineSyncDetailedCallback detail_cb = nullptr, const std::atomic<bool>* cancel_flag = nullptr);
 
     // 静态纯解析方法（便于单元测试与外部复用）
     static bool ParseNcmPlaylistListJson(const std::string& json_utf8, bool is_collected, std::vector<OnlinePlaylistInfo>& out_list, int& out_record_count, std::wstring& err_msg);
@@ -96,12 +107,15 @@ public:
 
     // 同步指定云端歌单到本地 .playlist（保留手动混入的本地曲目，绝不删除磁盘本地文件）
     bool SyncPlaylist(const OnlinePlaylistInfo& remote_pl, std::wstring& out_local_playlist_path, OnlineSyncMergeStats& out_stats, std::wstring& err_msg, OnlineSyncProgressCallback progress_cb = nullptr);
+    bool SyncPlaylistDetailed(const OnlinePlaylistInfo& remote_pl, std::wstring& out_local_playlist_path, OnlineSyncMergeStats& out_stats, std::wstring& err_msg, OnlineSyncDetailedCallback detail_cb = nullptr, const std::atomic<bool>* cancel_flag = nullptr);
 
     // 刷新已有同步歌单
     bool RefreshSyncedPlaylist(const std::wstring& local_playlist_path, OnlineSyncMergeStats& out_stats, std::wstring& err_msg, OnlineSyncProgressCallback progress_cb = nullptr);
+    bool RefreshSyncedPlaylistDetailed(const std::wstring& local_playlist_path, OnlineSyncMergeStats& out_stats, std::wstring& err_msg, OnlineSyncDetailedCallback detail_cb = nullptr, const std::atomic<bool>* cancel_flag = nullptr);
 
     // 从标准 JSON 或导出的 ncm-cli JSON 文件导入/同步
     bool ImportFromJsonFile(const std::wstring& json_file_path, std::wstring& out_local_playlist_path, OnlineSyncMergeStats& out_stats, std::wstring& err_msg);
+    bool ImportFromJsonFileDetailed(const std::wstring& json_file_path, std::wstring& out_local_playlist_path, OnlineSyncMergeStats& out_stats, std::wstring& err_msg, OnlineSyncDetailedCallback detail_cb = nullptr, const std::atomic<bool>* cancel_flag = nullptr);
 
     // 纯逻辑工具方法（便于单元测试）
     static bool ParseStandardPlaylistJson(const std::string& json_utf8, std::wstring& out_playlist_name, std::wstring& out_platform, std::vector<OnlineTrackMeta>& out_tracks, std::wstring& err_msg);

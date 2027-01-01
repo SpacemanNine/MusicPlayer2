@@ -434,6 +434,24 @@ bool CNcmCliSyncProvider::FetchPlaylistTracks(
     std::wstring& err_msg,
     OnlineSyncProgressCallback progress_cb)
 {
+    OnlineSyncDetailedCallback detail_cb;
+    if (progress_cb)
+    {
+        detail_cb = [progress_cb](const OnlineSyncProgressEvent& ev) {
+            if (!ev.stage_text.empty())
+                progress_cb(ev.stage_text);
+        };
+    }
+    return FetchPlaylistTracksDetailed(playlist, out_tracks, err_msg, detail_cb, nullptr);
+}
+
+bool CNcmCliSyncProvider::FetchPlaylistTracksDetailed(
+    const OnlinePlaylistInfo& playlist,
+    std::vector<OnlineTrackMeta>& out_tracks,
+    std::wstring& err_msg,
+    OnlineSyncDetailedCallback detail_cb,
+    const std::atomic<bool>* cancel_flag)
+{
     out_tracks.clear();
     if (playlist.encrypted_id.empty())
     {
@@ -441,18 +459,47 @@ bool CNcmCliSyncProvider::FetchPlaylistTracks(
         return false;
     }
 
+    auto emit = [&](int percent, const std::wstring& stage, const std::wstring& log = L"") {
+        if (detail_cb)
+        {
+            OnlineSyncProgressEvent ev;
+            ev.percent = percent;
+            ev.stage_text = stage;
+            ev.log_line = log;
+            detail_cb(ev);
+        }
+    };
+
     const int page_limit = 100;
     int offset = 0;
     for (int page = 0; page < 100; ++page)
     {
-        if (progress_cb)
+        if (cancel_flag != nullptr && cancel_flag->load())
         {
-            std::wstring tip = playlist.name + L" (" + std::to_wstring(out_tracks.size());
-            if (playlist.track_count > 0)
-                tip += L"/" + std::to_wstring(playlist.track_count);
-            tip += L")...";
-            progress_cb(tip);
+            err_msg = theApp.m_str_table.LoadText(L"MSG_ONLINE_REFRESH_CANCELED");
+            return false;
         }
+
+        int pct = 10;
+        if (playlist.track_count > 0)
+            pct = 10 + (std::min)(65, static_cast<int>((out_tracks.size() * 65) / static_cast<size_t>(playlist.track_count)));
+        else
+            pct = 10 + (std::min)(60, page * 12);
+
+        std::wstring stage;
+        if (playlist.track_count > 0)
+        {
+            stage = theApp.m_str_table.LoadTextFormat(L"MSG_ONLINE_REFRESH_FETCH_PAGE_KNOWN",
+                { playlist.name, page + 1, out_tracks.size(), playlist.track_count });
+        }
+        else
+        {
+            stage = theApp.m_str_table.LoadTextFormat(L"MSG_ONLINE_REFRESH_FETCH_PAGE",
+                { playlist.name, page + 1, out_tracks.size() });
+        }
+        std::wstring log = theApp.m_str_table.LoadTextFormat(L"MSG_ONLINE_REFRESH_LOG_REQ_PAGE",
+            { page + 1, offset, page_limit });
+        emit(pct, stage, log);
 
         std::wstring args = L"playlist tracks --playlistId " + playlist.encrypted_id
             + L" --limit " + std::to_wstring(page_limit)
@@ -462,6 +509,12 @@ bool CNcmCliSyncProvider::FetchPlaylistTracks(
         DWORD exit_code = 0;
         if (!RunCommandCaptureUtf8(m_cli_path, args, stdout_utf8, stderr_utf8, exit_code, err_msg))
             return false;
+
+        if (cancel_flag != nullptr && cancel_flag->load())
+        {
+            err_msg = theApp.m_str_table.LoadText(L"MSG_ONLINE_REFRESH_CANCELED");
+            return false;
+        }
 
         std::vector<OnlineTrackMeta> batch;
         if (!ParseNcmPlaylistTracksJson(stdout_utf8, batch, err_msg))
@@ -474,6 +527,16 @@ bool CNcmCliSyncProvider::FetchPlaylistTracks(
             out_tracks.push_back(std::move(t));
 
         offset += static_cast<int>(batch.size());
+        int after_pct = 10;
+        if (playlist.track_count > 0)
+            after_pct = 10 + (std::min)(65, static_cast<int>((out_tracks.size() * 65) / static_cast<size_t>(playlist.track_count)));
+        else
+            after_pct = 10 + (std::min)(65, (page + 1) * 12);
+
+        std::wstring page_done_log = theApp.m_str_table.LoadTextFormat(L"MSG_ONLINE_REFRESH_LOG_PAGE_OK",
+            { page + 1, batch.size(), out_tracks.size() });
+        emit(after_pct, stage, page_done_log);
+
         if (static_cast<int>(batch.size()) < page_limit)
             break;
         if (playlist.track_count > 0 && offset >= playlist.track_count)
@@ -549,6 +612,7 @@ void COnlinePlaylistSyncMgr::Load(const std::wstring& config_path)
                 cfg.name = CCommon::StrToUnicode(JsonGetString(item, "name"), CodeType::UTF8);
                 cfg.source_path = CCommon::StrToUnicode(JsonGetString(item, "source_path"), CodeType::UTF8);
                 cfg.special_type = JsonGetInt(item, "special_type", 0);
+                cfg.last_track_count = JsonGetInt(item, "last_track_count", 0);
                 cfg.last_sync_time = JsonGetInt64(item, "last_sync_time", 0);
                 if (!cfg.local_playlist_path.empty())
                     m_synced_playlists.push_back(std::move(cfg));
@@ -585,6 +649,7 @@ void COnlinePlaylistSyncMgr::Save(const std::wstring& config_path)
                 { "name", CCommon::UnicodeToStr(cfg.name, CodeType::UTF8_NO_BOM) },
                 { "source_path", CCommon::UnicodeToStr(cfg.source_path, CodeType::UTF8_NO_BOM) },
                 { "special_type", cfg.special_type },
+                { "last_track_count", cfg.last_track_count },
                 { "last_sync_time", cfg.last_sync_time }
             });
         }
@@ -916,12 +981,62 @@ bool COnlinePlaylistSyncMgr::SyncPlaylist(
     std::wstring& err_msg,
     OnlineSyncProgressCallback progress_cb)
 {
+    OnlineSyncDetailedCallback detail_cb;
+    if (progress_cb)
+    {
+        detail_cb = [progress_cb](const OnlineSyncProgressEvent& ev) {
+            if (!ev.stage_text.empty())
+                progress_cb(ev.stage_text);
+        };
+    }
+    return SyncPlaylistDetailed(remote_pl, out_local_playlist_path, out_stats, err_msg, detail_cb, nullptr);
+}
+
+bool COnlinePlaylistSyncMgr::SyncPlaylistDetailed(
+    const OnlinePlaylistInfo& remote_pl,
+    std::wstring& out_local_playlist_path,
+    OnlineSyncMergeStats& out_stats,
+    std::wstring& err_msg,
+    OnlineSyncDetailedCallback detail_cb,
+    const std::atomic<bool>* cancel_flag)
+{
+    auto emit = [&](int percent, const std::wstring& stage, const std::wstring& log = L"") {
+        if (detail_cb)
+        {
+            OnlineSyncProgressEvent ev;
+            ev.percent = percent;
+            ev.stage_text = stage;
+            ev.log_line = log;
+            detail_cb(ev);
+        }
+    };
+
+    if (cancel_flag != nullptr && cancel_flag->load())
+    {
+        err_msg = theApp.m_str_table.LoadText(L"MSG_ONLINE_REFRESH_CANCELED");
+        return false;
+    }
+
+    emit(5,
+        theApp.m_str_table.LoadTextFormat(L"MSG_ONLINE_REFRESH_STAGE_CONNECT", { remote_pl.name }),
+        theApp.m_str_table.LoadTextFormat(L"MSG_ONLINE_REFRESH_LOG_START", { remote_pl.name, remote_pl.provider }));
+
     CNcmCliSyncProvider provider(GetNcmCliPath());
     std::vector<OnlineTrackMeta> remote_tracks;
-    if (!provider.FetchPlaylistTracks(remote_pl, remote_tracks, err_msg, progress_cb))
+    if (!provider.FetchPlaylistTracksDetailed(remote_pl, remote_tracks, err_msg, detail_cb, cancel_flag))
         return false;
 
+    if (cancel_flag != nullptr && cancel_flag->load())
+    {
+        err_msg = theApp.m_str_table.LoadText(L"MSG_ONLINE_REFRESH_CANCELED");
+        return false;
+    }
+
     // 写入全局在线元数据缓存
+    emit(80,
+        theApp.m_str_table.LoadText(L"MSG_ONLINE_REFRESH_STAGE_META"),
+        theApp.m_str_table.LoadTextFormat(L"MSG_ONLINE_REFRESH_LOG_META", { remote_tracks.size() }));
+
     for (const auto& meta : remote_tracks)
     {
         std::wstring uri = COnlineTrackManager::MakeOnlineUri(meta.platform, meta.original_id);
@@ -950,6 +1065,10 @@ bool COnlinePlaylistSyncMgr::SyncPlaylist(
     }
 
     // 加载现有播放列表并与云端安全合并
+    emit(88,
+        theApp.m_str_table.LoadText(L"MSG_ONLINE_REFRESH_STAGE_MERGE"),
+        theApp.m_str_table.LoadText(L"MSG_ONLINE_REFRESH_LOG_MERGE"));
+
     std::vector<SongInfo> existing_songs;
     if (CCommon::FileExist(local_path))
     {
@@ -967,7 +1086,17 @@ bool COnlinePlaylistSyncMgr::SyncPlaylist(
             out_stats.already_bound_count++;
     }
 
+    if (cancel_flag != nullptr && cancel_flag->load())
+    {
+        err_msg = theApp.m_str_table.LoadText(L"MSG_ONLINE_REFRESH_CANCELED");
+        return false;
+    }
+
     // 注册到最近播放列表并写盘
+    emit(95,
+        theApp.m_str_table.LoadText(L"MSG_ONLINE_REFRESH_STAGE_SAVE"),
+        theApp.m_str_table.LoadTextFormat(L"MSG_ONLINE_REFRESH_LOG_SAVE", { merged.size() }));
+
     CRecentList::Instance().AddNewItem(ListItem{ LT_PLAYLIST, local_path });
     CPlaylistFile::SavePlaylistToFile(merged, local_path, CPlaylistFile::PL_PLAYLIST);
 
@@ -980,10 +1109,12 @@ bool COnlinePlaylistSyncMgr::SyncPlaylist(
     new_cfg.original_id = remote_pl.original_id;
     new_cfg.name = remote_pl.name;
     new_cfg.special_type = remote_pl.special_type;
+    new_cfg.last_track_count = static_cast<int>(remote_tracks.size());
     new_cfg.last_sync_time = GetCurrentTimestamp();
     UpsertSyncedConfig(new_cfg);
 
     out_local_playlist_path = local_path;
+    emit(100, theApp.m_str_table.LoadText(L"MSG_ONLINE_REFRESH_STAGE_DONE"), L"");
     return true;
 }
 
@@ -992,6 +1123,24 @@ bool COnlinePlaylistSyncMgr::RefreshSyncedPlaylist(
     OnlineSyncMergeStats& out_stats,
     std::wstring& err_msg,
     OnlineSyncProgressCallback progress_cb)
+{
+    OnlineSyncDetailedCallback detail_cb;
+    if (progress_cb)
+    {
+        detail_cb = [progress_cb](const OnlineSyncProgressEvent& ev) {
+            if (!ev.stage_text.empty())
+                progress_cb(ev.stage_text);
+        };
+    }
+    return RefreshSyncedPlaylistDetailed(local_playlist_path, out_stats, err_msg, detail_cb, nullptr);
+}
+
+bool COnlinePlaylistSyncMgr::RefreshSyncedPlaylistDetailed(
+    const std::wstring& local_playlist_path,
+    OnlineSyncMergeStats& out_stats,
+    std::wstring& err_msg,
+    OnlineSyncDetailedCallback detail_cb,
+    const std::atomic<bool>* cancel_flag)
 {
     SyncedPlaylistConfig cfg;
     if (!FindSyncedPlaylistByLocalPath(local_playlist_path, cfg))
@@ -1003,7 +1152,7 @@ bool COnlinePlaylistSyncMgr::RefreshSyncedPlaylist(
     if (EqualsNoCase(cfg.provider, L"json"))
     {
         std::wstring out_path;
-        return ImportFromJsonFile(cfg.source_path, out_path, out_stats, err_msg);
+        return ImportFromJsonFileDetailed(cfg.source_path, out_path, out_stats, err_msg, detail_cb, cancel_flag);
     }
 
     OnlinePlaylistInfo info;
@@ -1013,9 +1162,10 @@ bool COnlinePlaylistSyncMgr::RefreshSyncedPlaylist(
     info.original_id = cfg.original_id;
     info.name = cfg.name;
     info.special_type = cfg.special_type;
+    info.track_count = cfg.last_track_count;
 
     std::wstring out_path;
-    return SyncPlaylist(info, out_path, out_stats, err_msg, progress_cb);
+    return SyncPlaylistDetailed(info, out_path, out_stats, err_msg, detail_cb, cancel_flag);
 }
 
 bool COnlinePlaylistSyncMgr::ImportFromJsonFile(
@@ -1024,6 +1174,38 @@ bool COnlinePlaylistSyncMgr::ImportFromJsonFile(
     OnlineSyncMergeStats& out_stats,
     std::wstring& err_msg)
 {
+    return ImportFromJsonFileDetailed(json_file_path, out_local_playlist_path, out_stats, err_msg, nullptr, nullptr);
+}
+
+bool COnlinePlaylistSyncMgr::ImportFromJsonFileDetailed(
+    const std::wstring& json_file_path,
+    std::wstring& out_local_playlist_path,
+    OnlineSyncMergeStats& out_stats,
+    std::wstring& err_msg,
+    OnlineSyncDetailedCallback detail_cb,
+    const std::atomic<bool>* cancel_flag)
+{
+    auto emit = [&](int percent, const std::wstring& stage, const std::wstring& log = L"") {
+        if (detail_cb)
+        {
+            OnlineSyncProgressEvent ev;
+            ev.percent = percent;
+            ev.stage_text = stage;
+            ev.log_line = log;
+            detail_cb(ev);
+        }
+    };
+
+    if (cancel_flag != nullptr && cancel_flag->load())
+    {
+        err_msg = theApp.m_str_table.LoadText(L"MSG_ONLINE_REFRESH_CANCELED");
+        return false;
+    }
+
+    emit(15,
+        theApp.m_str_table.LoadText(L"MSG_ONLINE_REFRESH_STAGE_READ_JSON"),
+        theApp.m_str_table.LoadTextFormat(L"MSG_ONLINE_REFRESH_LOG_READ_JSON", { json_file_path }));
+
     std::string content;
     if (!CCommon::GetFileContent(json_file_path.c_str(), content) || content.empty())
     {
@@ -1042,6 +1224,10 @@ bool COnlinePlaylistSyncMgr::ImportFromJsonFile(
         playlist_name = helper.GetFileNameWithoutExtension();
     }
 
+    emit(60,
+        theApp.m_str_table.LoadText(L"MSG_ONLINE_REFRESH_STAGE_META"),
+        theApp.m_str_table.LoadTextFormat(L"MSG_ONLINE_REFRESH_LOG_META", { remote_tracks.size() }));
+
     for (const auto& meta : remote_tracks)
     {
         std::wstring uri = COnlineTrackManager::MakeOnlineUri(meta.platform, meta.original_id);
@@ -1049,6 +1235,10 @@ bool COnlinePlaylistSyncMgr::ImportFromJsonFile(
             COnlineTrackManager::GetInstance().SetOnlineMeta(uri, meta);
     }
     COnlineTrackManager::GetInstance().SaveIfModified();
+
+    emit(80,
+        theApp.m_str_table.LoadText(L"MSG_ONLINE_REFRESH_STAGE_MERGE"),
+        theApp.m_str_table.LoadText(L"MSG_ONLINE_REFRESH_LOG_MERGE"));
 
     std::wstring local_path = theApp.m_playlist_dir + SanitizePlaylistFileName(playlist_name) + PLAYLIST_EXTENSION;
     std::vector<SongInfo> existing_songs;
@@ -1068,6 +1258,10 @@ bool COnlinePlaylistSyncMgr::ImportFromJsonFile(
             out_stats.already_bound_count++;
     }
 
+    emit(95,
+        theApp.m_str_table.LoadText(L"MSG_ONLINE_REFRESH_STAGE_SAVE"),
+        theApp.m_str_table.LoadTextFormat(L"MSG_ONLINE_REFRESH_LOG_SAVE", { merged.size() }));
+
     CRecentList::Instance().AddNewItem(ListItem{ LT_PLAYLIST, local_path });
     CPlaylistFile::SavePlaylistToFile(merged, local_path, CPlaylistFile::PL_PLAYLIST);
 
@@ -1077,9 +1271,11 @@ bool COnlinePlaylistSyncMgr::ImportFromJsonFile(
     cfg.platform = platform;
     cfg.name = playlist_name;
     cfg.source_path = json_file_path;
+    cfg.last_track_count = static_cast<int>(remote_tracks.size());
     cfg.last_sync_time = GetCurrentTimestamp();
     UpsertSyncedConfig(cfg);
 
     out_local_playlist_path = local_path;
+    emit(100, theApp.m_str_table.LoadText(L"MSG_ONLINE_REFRESH_STAGE_DONE"), L"");
     return true;
 }

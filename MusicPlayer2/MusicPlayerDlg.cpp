@@ -39,6 +39,7 @@
 #include "OnlineTrackManager.h"
 #include "OnlinePlaylistSync.h"
 #include "OnlinePlaylistSyncDlg.h"
+#include "OnlineSyncRefreshDlg.h"
 #include "OnlineTrackMatcher.h"
 #include "OnlineMatchPreviewDlg.h"
 
@@ -4635,62 +4636,38 @@ void CMusicPlayerDlg::OnOnlineSyncRefresh()
     if (!COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(cur_pl_path))
         return;
 
-    CWaitCursor wait_cursor;
-    OnlineSyncMergeStats stats;
-    std::wstring err_msg;
-    if (!COnlinePlaylistSyncMgr::GetInstance().RefreshSyncedPlaylist(cur_pl_path, stats, err_msg))
-    {
-        MessageBoxW(err_msg.c_str(), nullptr, MB_ICONERROR | MB_OK);
-        return;
-    }
+    COnlineSyncRefreshDlg dlg(cur_pl_path, this);
+    dlg.DoModal();
 
-    CPlayer::GetInstance().ReloadPlaylist(MR_MIN_REQUIRED);
-
-    int unbound_cnt = (std::max)(0, stats.total_remote_count - stats.already_bound_count);
-    std::wstring summary = theApp.m_str_table.LoadTextFormat(L"MSG_ONLINE_SYNC_SUMMARY",
-        { 1, stats.added_count, stats.updated_count, stats.removed_placeholder_count, stats.preserved_local_count, unbound_cnt });
-    if (unbound_cnt > 0)
+    if (dlg.IsSucceeded() && dlg.ShouldRunAutoMatch())
     {
-        std::wstring prompt = summary + L"\r\n\r\n" + theApp.m_str_table.LoadText(L"MSG_ONLINE_ASK_AUTO_MATCH");
-        if (MessageBoxW(prompt.c_str(), nullptr, MB_ICONQUESTION | MB_YESNO) == IDYES)
+        std::vector<SongInfo> unbound_tracks;
+        std::unordered_set<std::wstring> seen;
+        CPlaylistFile pl_file;
+        pl_file.LoadFromFile(cur_pl_path);
+        for (const auto& s : pl_file.GetPlaylist())
         {
-            std::vector<SongInfo> unbound_tracks;
-            std::unordered_set<std::wstring> seen;
-            CPlaylistFile pl_file;
-            pl_file.LoadFromFile(cur_pl_path);
-            for (const auto& s : pl_file.GetPlaylist())
+            if (COnlineTrackManager::GetInstance().IsUnboundPlaceholder(s.file_path) && seen.insert(s.file_path).second)
+                unbound_tracks.push_back(s);
+        }
+        if (!unbound_tracks.empty())
+        {
+            CWaitCursor match_wait;
+            auto entries = COnlineTrackMatcher::MatchAgainstMediaLib(unbound_tracks);
+            COnlineMatchPreviewDlg match_dlg(std::move(entries), this);
+            if (match_dlg.DoModal() == IDOK && match_dlg.GetAppliedCount() > 0)
             {
-                if (COnlineTrackManager::GetInstance().IsUnboundPlaceholder(s.file_path) && seen.insert(s.file_path).second)
-                    unbound_tracks.push_back(s);
-            }
-            if (!unbound_tracks.empty())
-            {
-                CWaitCursor match_wait;
-                auto entries = COnlineTrackMatcher::MatchAgainstMediaLib(unbound_tracks);
-                COnlineMatchPreviewDlg match_dlg(std::move(entries), this);
-                if (match_dlg.DoModal() == IDOK && match_dlg.GetAppliedCount() > 0)
+                COnlineTrackManager::GetInstance().EnrichPlaylistSongs(CPlayer::GetInstance().GetPlayList());
+                CPlayer::GetInstance().DeduplicateBoundLocalInCurrentPlaylist();
+                ShowPlayList();
+                CPlayerUIBase* ui = GetCurrentUi();
+                if (ui != nullptr)
                 {
-                    COnlineTrackManager::GetInstance().EnrichPlaylistSongs(CPlayer::GetInstance().GetPlayList());
-                    CPlayer::GetInstance().DeduplicateBoundLocalInCurrentPlaylist();
-                    ShowPlayList();
-                    CPlayerUIBase* ui = GetCurrentUi();
-                    if (ui != nullptr)
-                    {
-                        std::wstring tip = theApp.m_str_table.LoadTextFormat(L"MSG_ONLINE_MATCH_APPLIED", { match_dlg.GetAppliedCount() });
-                        ui->ShowUiTipInfo(tip);
-                    }
+                    std::wstring tip = theApp.m_str_table.LoadTextFormat(L"MSG_ONLINE_MATCH_APPLIED", { match_dlg.GetAppliedCount() });
+                    ui->ShowUiTipInfo(tip);
                 }
             }
-            return;
         }
-    }
-    else
-    {
-        CPlayerUIBase* ui = GetCurrentUi();
-        if (ui != nullptr)
-            ui->ShowUiTipInfo(summary);
-        else
-            MessageBoxW(summary.c_str(), nullptr, MB_ICONINFORMATION | MB_OK);
     }
 }
 

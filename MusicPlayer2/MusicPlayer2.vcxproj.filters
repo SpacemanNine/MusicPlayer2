@@ -1113,6 +1113,9 @@
     <ClInclude Include="OnlineBindMediaLibDlg.h">
       <Filter>功能逻辑类\SongMultiVersion</Filter>
     </ClInclude>
+    <ClInclude Include="OnlineSyncRefreshDlg.h">
+      <Filter>功能逻辑类\SongMultiVersion</Filter>
+    </ClInclude>
     <ClInclude Include="BassCore.h">
       <Filter>功能逻辑类\PlayerCore\BASS</Filter>
     </ClInclude>
@@ -1854,6 +1857,9 @@
       <Filter>功能逻辑类\SongMultiVersion</Filter>
     </ClCompile>
     <ClCompile Include="OnlineBindMediaLibDlg.cpp">
+      <Filter>功能逻辑类\SongMultiVersion</Filter>
+    </ClCompile>
+    <ClCompile Include="OnlineSyncRefreshDlg.cpp">
       <Filter>功能逻辑类\SongMultiVersion</Filter>
     </ClCompile>
     <ClCompile Include="BassCore.cpp">

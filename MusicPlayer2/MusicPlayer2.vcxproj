@@ -276,6 +276,7 @@
     <ClInclude Include="OnlineTrackMatcher.h" />
     <ClInclude Include="OnlineMatchPreviewDlg.h" />
     <ClInclude Include="OnlineBindMediaLibDlg.h" />
+    <ClInclude Include="OnlineSyncRefreshDlg.h" />
     <ClInclude Include="QQMusicLyricDownload.h" />
     <ClInclude Include="CRecentList.h" />
     <ClInclude Include="CUIDrawer.h" />
@@ -532,6 +533,7 @@
     <ClCompile Include="OnlineTrackMatcher.cpp" />
     <ClCompile Include="OnlineMatchPreviewDlg.cpp" />
     <ClCompile Include="OnlineBindMediaLibDlg.cpp" />
+    <ClCompile Include="OnlineSyncRefreshDlg.cpp" />
     <ClCompile Include="QQMusicLyricDownload.cpp" />
     <ClCompile Include="CRecentList.cpp" />
     <ClCompile Include="CUIDrawer.cpp" />
