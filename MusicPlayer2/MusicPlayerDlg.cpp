@@ -1615,12 +1615,14 @@ void CMusicPlayerDlg::SetMenuState(CMenu* pMenu)
         if (single_is_online)
             single_has_jump_url = !COnlineTrackManager::GetInstance().GetJumpUrl(single_song.file_path).empty();
     }
+    bool is_synced_pl = playlist_mode && COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(CPlayer::GetInstance().GetPlaylistPath());
+    bool can_modify_playlist = playlist_mode && !is_synced_pl;
     pMenu->EnableMenuItem(ID_PLAY_ITEM, MF_BYCOMMAND | (selete_valid ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_PLAY_AS_NEXT, MF_BYCOMMAND | (selete_valid && has_playable_file ? MF_ENABLED : MF_GRAYED));
-    pMenu->EnableMenuItem(ID_REMOVE_FROM_PLAYLIST, MF_BYCOMMAND | (selete_valid && playlist_mode ? MF_ENABLED : MF_GRAYED));
+    pMenu->EnableMenuItem(ID_REMOVE_FROM_PLAYLIST, MF_BYCOMMAND | (selete_valid && can_modify_playlist ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_ITEM_PROPERTY, MF_BYCOMMAND | (selete_valid && has_playable_file ? MF_ENABLED : MF_GRAYED));
-    pMenu->EnableMenuItem(ID_RENAME, MF_BYCOMMAND | (can_delete ? MF_ENABLED : MF_GRAYED));
-    pMenu->EnableMenuItem(ID_DELETE_FROM_DISK, MF_BYCOMMAND | (selete_valid && can_delete && !theApp.m_media_lib_setting_data.disable_delete_from_disk ? MF_ENABLED : MF_GRAYED));
+    pMenu->EnableMenuItem(ID_RENAME, MF_BYCOMMAND | (can_delete && !is_synced_pl ? MF_ENABLED : MF_GRAYED));
+    pMenu->EnableMenuItem(ID_DELETE_FROM_DISK, MF_BYCOMMAND | (selete_valid && can_delete && !is_synced_pl && !theApp.m_media_lib_setting_data.disable_delete_from_disk ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_EXPLORE_ONLINE, MF_BYCOMMAND | (selete_valid ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_ONLINE_OPEN_CLIENT, MF_BYCOMMAND | (single_selected && single_has_jump_url ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_ONLINE_BIND_LOCAL, MF_BYCOMMAND | (single_selected && single_is_online ? MF_ENABLED : MF_GRAYED));
@@ -1628,17 +1630,17 @@ void CMusicPlayerDlg::SetMenuState(CMenu* pMenu)
     pMenu->EnableMenuItem(ID_FORMAT_CONVERT, MF_BYCOMMAND | (selete_valid && has_playable_file ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_EXPLORE_TRACK, MF_BYCOMMAND | (selete_valid && has_playable_file ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_COPY_FILE_TO, MF_BYCOMMAND | (selete_valid && can_copy ? MF_ENABLED : MF_GRAYED));
-    pMenu->EnableMenuItem(ID_MOVE_FILE_TO, MF_BYCOMMAND | (selete_valid && can_delete && !theApp.m_media_lib_setting_data.disable_delete_from_disk ? MF_ENABLED : MF_GRAYED));
+    pMenu->EnableMenuItem(ID_MOVE_FILE_TO, MF_BYCOMMAND | (selete_valid && can_delete && !is_synced_pl && !theApp.m_media_lib_setting_data.disable_delete_from_disk ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_PLAYLIST_VIEW_ARTIST, MF_BYCOMMAND | (single_selected ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_PLAYLIST_VIEW_ALBUM, MF_BYCOMMAND | (single_selected ? MF_ENABLED : MF_GRAYED));
 
-    pMenu->EnableMenuItem(ID_PLAYLIST_ADD_FILE, MF_BYCOMMAND | (playlist_mode ? MF_ENABLED : MF_GRAYED));
-    pMenu->EnableMenuItem(ID_PLAYLIST_ADD_FOLDER, MF_BYCOMMAND | (playlist_mode ? MF_ENABLED : MF_GRAYED));
-    pMenu->EnableMenuItem(ID_PLAYLIST_ADD_URL, MF_BYCOMMAND | (playlist_mode ? MF_ENABLED : MF_GRAYED));
-    pMenu->EnableMenuItem(ID_EMPTY_PLAYLIST, MF_BYCOMMAND | (playlist_mode ? MF_ENABLED : MF_GRAYED));
-    pMenu->EnableMenuItem(ID_REMOVE_SAME_SONGS, MF_BYCOMMAND | (playlist_mode ? MF_ENABLED : MF_GRAYED));
-    pMenu->EnableMenuItem(ID_REMOVE_INVALID_ITEMS, MF_BYCOMMAND | (playlist_mode ? MF_ENABLED : MF_GRAYED));
-    pMenu->EnableMenuItem(ID_PLAYLIST_FIX_PATH_ERROR, MF_BYCOMMAND | (playlist_mode ? MF_ENABLED : MF_GRAYED));
+    pMenu->EnableMenuItem(ID_PLAYLIST_ADD_FILE, MF_BYCOMMAND | (can_modify_playlist ? MF_ENABLED : MF_GRAYED));
+    pMenu->EnableMenuItem(ID_PLAYLIST_ADD_FOLDER, MF_BYCOMMAND | (can_modify_playlist ? MF_ENABLED : MF_GRAYED));
+    pMenu->EnableMenuItem(ID_PLAYLIST_ADD_URL, MF_BYCOMMAND | (can_modify_playlist ? MF_ENABLED : MF_GRAYED));
+    pMenu->EnableMenuItem(ID_EMPTY_PLAYLIST, MF_BYCOMMAND | (can_modify_playlist ? MF_ENABLED : MF_GRAYED));
+    pMenu->EnableMenuItem(ID_REMOVE_SAME_SONGS, MF_BYCOMMAND | (can_modify_playlist ? MF_ENABLED : MF_GRAYED));
+    pMenu->EnableMenuItem(ID_REMOVE_INVALID_ITEMS, MF_BYCOMMAND | (can_modify_playlist ? MF_ENABLED : MF_GRAYED));
+    pMenu->EnableMenuItem(ID_PLAYLIST_FIX_PATH_ERROR, MF_BYCOMMAND | (can_modify_playlist ? MF_ENABLED : MF_GRAYED));
 
     pMenu->EnableMenuItem(ID_CONTAIN_SUB_FOLDER, MF_BYCOMMAND | (CPlayer::GetInstance().IsFolderMode() ? MF_ENABLED : MF_GRAYED));
 
@@ -1657,7 +1659,6 @@ void CMusicPlayerDlg::SetMenuState(CMenu* pMenu)
     pMenu->EnableMenuItem(ID_RATING_5, MF_BYCOMMAND | (rating_menu_emable ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_RATING_NONE, MF_BYCOMMAND | (rating_menu_emable ? MF_ENABLED : MF_GRAYED));
 
-    bool is_synced_pl = playlist_mode && COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(CPlayer::GetInstance().GetPlaylistPath());
     pMenu->EnableMenuItem(ID_ONLINE_SYNC_REFRESH, MF_BYCOMMAND | (is_synced_pl ? MF_ENABLED : MF_GRAYED));
 
     bool has_any_unbound = false;
@@ -1679,7 +1680,7 @@ void CMusicPlayerDlg::SetMenuState(CMenu* pMenu)
         checked_filter_id = ID_ONLINE_FILTER_UNBOUND;
     pMenu->CheckMenuRadioItem(ID_ONLINE_FILTER_ALL, ID_ONLINE_FILTER_UNBOUND, checked_filter_id, MF_BYCOMMAND | MF_CHECKED);
 
-    bool move_enable = playlist_mode && !m_playlist_list.IsFiltered() && selete_valid;
+    bool move_enable = can_modify_playlist && !m_playlist_list.IsFiltered() && selete_valid;
     pMenu->EnableMenuItem(ID_MOVE_PLAYLIST_ITEM_UP, MF_BYCOMMAND | (move_enable ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_MOVE_PLAYLIST_ITEM_DOWN, MF_BYCOMMAND | (move_enable ? MF_ENABLED : MF_GRAYED));
 
@@ -2000,13 +2001,18 @@ void CMusicPlayerDlg::GetPlaylistItemSelected()
 
 void CMusicPlayerDlg::IniPlaylistPopupMenu()
 {
-    //向“添加到播放列表”菜单更新播放列表
+    //向“添加到播放列表”菜单更新播放列表（排除云端同步歌单）
     vector<MenuMgr::MenuItem> menu_list;
     m_playlist_cache.reload();      // 仅在此次reload，以保持与菜单内容的一致性
+    m_add_to_playlist_items.clear();
     for (size_t i{}; i < m_playlist_cache.size(); ++i)
     {
-        UINT id = ID_ADD_TO_MY_FAVOURITE + 1 + menu_list.size();
-        menu_list.emplace_back(MenuMgr::MenuItem{ id, m_playlist_cache.at(i).GetTypeIcon(), m_playlist_cache.at(i).GetDisplayNameWithTag() });
+        const ListItem& item = m_playlist_cache.at(i);
+        if (COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(item.path))
+            continue;
+        UINT id = ID_ADD_TO_MY_FAVOURITE + 1 + static_cast<UINT>(menu_list.size());
+        menu_list.emplace_back(MenuMgr::MenuItem{ id, item.GetTypeIcon(), item.GetDisplayNameWithTag() });
+        m_add_to_playlist_items.push_back(item);
         if (menu_list.size() >= ADD_TO_PLAYLIST_MAX_SIZE)
             break;
     }
@@ -2037,7 +2043,8 @@ void CMusicPlayerDlg::InitUiMenu()
 
 void CMusicPlayerDlg::SetPlaylistDragEnable()
 {
-    bool enable = CPlayer::GetInstance().IsPlaylistMode() && !theApp.m_media_lib_setting_data.disable_drag_sort && !m_searched;   //处于播放列表模式且不处理搜索状态时才允许拖动排序
+    bool is_synced = CPlayer::GetInstance().IsPlaylistMode() && COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(CPlayer::GetInstance().GetPlaylistPath());
+    bool enable = CPlayer::GetInstance().IsPlaylistMode() && !is_synced && !theApp.m_media_lib_setting_data.disable_drag_sort && !m_searched;   //处于非同步播放列表模式且不处理搜索状态时才允许拖动排序
     m_playlist_list.SetDragEnable(enable);
 
     if (m_pFloatPlaylistDlg->GetSafeHwnd() != NULL)
@@ -3291,12 +3298,21 @@ void CMusicPlayerDlg::OnDropFiles(HDROP hDropInfo)
         {
             if (CPlayer::GetInstance().IsPlaylistMode())
             {
-                int rtn = CPlayer::GetInstance().AddFilesToPlaylist(files);
-                ok = (rtn != -1);   // 返回值不是-1说明没有遇到取得锁失败的问题
-                if (rtn == 0)
+                if (COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(CPlayer::GetInstance().GetPlaylistPath()))
                 {
-                    const wstring& info = theApp.m_str_table.LoadText(L"MSG_FILE_EXIST_IN_PLAYLIST");
+                    const wstring& info = theApp.m_str_table.LoadText(L"MSG_ONLINE_SYNC_PLAYLIST_READONLY");
                     MessageBox(info.c_str(), NULL, MB_ICONINFORMATION | MB_OK);
+                    ok = true;
+                }
+                else
+                {
+                    int rtn = CPlayer::GetInstance().AddFilesToPlaylist(files);
+                    ok = (rtn != -1);   // 返回值不是-1说明没有遇到取得锁失败的问题
+                    if (rtn == 0)
+                    {
+                        const wstring& info = theApp.m_str_table.LoadText(L"MSG_FILE_EXIST_IN_PLAYLIST");
+                        MessageBox(info.c_str(), NULL, MB_ICONINFORMATION | MB_OK);
+                    }
                 }
             }
             else
@@ -3903,6 +3919,13 @@ void CMusicPlayerDlg::OnDeleteFromDisk()
     // TODO: 在此添加命令处理程序代码
     if (theApp.m_media_lib_setting_data.disable_delete_from_disk)
         return;
+
+    if (CPlayer::GetInstance().IsPlaylistMode() && COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(CPlayer::GetInstance().GetPlaylistPath()))
+    {
+        const wstring& info = theApp.m_str_table.LoadText(L"MSG_ONLINE_SYNC_PLAYLIST_READONLY");
+        MessageBox(info.c_str(), NULL, MB_ICONINFORMATION | MB_OK);
+        return;
+    }
 
     if (m_item_selected < 0 || m_item_selected >= CPlayer::GetInstance().GetSongNum())
         return;
@@ -4528,19 +4551,29 @@ void CMusicPlayerDlg::OnOnlineUnbindLocal()
     bool changed = false;
     bool need_stop = false;
     int cur_playing_idx = CPlayer::GetInstance().GetIndex();
+    auto& online_mgr = COnlineTrackManager::GetInstance();
+    std::vector<std::pair<std::wstring, SongInfo>> splits;
     for (int index : m_items_selected)
     {
         if (index >= 0 && index < CPlayer::GetInstance().GetSongNum())
         {
-            SongInfo& song = CPlayer::GetInstance().GetPlayList()[index];
-            if (COnlineTrackManager::GetInstance().RemoveBinding(song.file_path))
+            const SongInfo& song = CPlayer::GetInstance().GetPlayList()[index];
+            OnlineTrackBinding old_binding;
+            if (online_mgr.GetBinding(song.file_path, old_binding) && online_mgr.RemoveBinding(song.file_path))
             {
-                COnlineTrackManager::GetInstance().EnrichSongInfo(song);
+                if (!old_binding.local_path.empty())
+                {
+                    splits.emplace_back(song.file_path, online_mgr.BuildLocalSongFromBinding(old_binding));
+                }
                 changed = true;
                 if (index == cur_playing_idx)
                     need_stop = true;
             }
         }
+    }
+    if (changed)
+    {
+        COnlinePlaylistSyncMgr::GetInstance().PropagateBindingChangesToLocalPlaylists(splits, false);
     }
     if (need_stop)
     {
@@ -5767,6 +5800,12 @@ void CMusicPlayerDlg::OnPlaylistAddFile()
 
     if (!CPlayer::GetInstance().IsPlaylistMode())
         return;
+    if (COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(CPlayer::GetInstance().GetPlaylistPath()))
+    {
+        const wstring& info = theApp.m_str_table.LoadText(L"MSG_ONLINE_SYNC_PLAYLIST_READONLY");
+        MessageBox(info.c_str(), NULL, MB_ICONINFORMATION | MB_OK);
+        return;
+    }
 
     vector<wstring> files;
     wstring filter = FilterHelper::GetAudioFileFilter();
@@ -5800,6 +5839,12 @@ void CMusicPlayerDlg::OnRemoveFromPlaylist()
 void CMusicPlayerDlg::OnEmptyPlaylist()
 {
     // TODO: 在此添加命令处理程序代码
+    if (CPlayer::GetInstance().IsPlaylistMode() && COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(CPlayer::GetInstance().GetPlaylistPath()))
+    {
+        const wstring& info = theApp.m_str_table.LoadText(L"MSG_ONLINE_SYNC_PLAYLIST_READONLY");
+        MessageBox(info.c_str(), NULL, MB_ICONINFORMATION | MB_OK);
+        return;
+    }
     const wstring& info = theApp.m_str_table.LoadText(L"MSG_PLAYLIST_CLEAR_WARNING");
     if (MessageBox(info.c_str(), NULL, MB_ICONQUESTION | MB_OKCANCEL) == IDOK)
     {
@@ -5881,6 +5926,12 @@ void CMusicPlayerDlg::OnNMClickPlaylistList(NMHDR* pNMHDR, LRESULT* pResult)
 void CMusicPlayerDlg::OnRemoveSameSongs()
 {
     // TODO: 在此添加命令处理程序代码
+    if (CPlayer::GetInstance().IsPlaylistMode() && COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(CPlayer::GetInstance().GetPlaylistPath()))
+    {
+        const wstring& info = theApp.m_str_table.LoadText(L"MSG_ONLINE_SYNC_PLAYLIST_READONLY");
+        MessageBox(info.c_str(), NULL, MB_ICONINFORMATION | MB_OK);
+        return;
+    }
     int removed = CPlayer::GetInstance().RemoveSameSongs();
     if (removed > 0)
     {
@@ -5932,6 +5983,12 @@ void CMusicPlayerDlg::OnPlaylistAddFolder()
 
     if (!CPlayer::GetInstance().IsPlaylistMode())
         return;
+    if (COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(CPlayer::GetInstance().GetPlaylistPath()))
+    {
+        const wstring& info = theApp.m_str_table.LoadText(L"MSG_ONLINE_SYNC_PLAYLIST_READONLY");
+        MessageBox(info.c_str(), NULL, MB_ICONINFORMATION | MB_OK);
+        return;
+    }
 
     static bool include_sub_dir{ false };
     static CString include_sub_dir_str{ theApp.m_str_table.LoadText(L"TXT_FOLDER_BROWSER_INCLUDE_SUB_DIR").c_str() };
@@ -5978,6 +6035,12 @@ void CMusicPlayerDlg::OnPlaylistAddFolder()
 void CMusicPlayerDlg::OnRemoveInvalidItems()
 {
     // TODO: 在此添加命令处理程序代码
+    if (CPlayer::GetInstance().IsPlaylistMode() && COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(CPlayer::GetInstance().GetPlaylistPath()))
+    {
+        const wstring& info = theApp.m_str_table.LoadText(L"MSG_ONLINE_SYNC_PLAYLIST_READONLY");
+        MessageBox(info.c_str(), NULL, MB_ICONINFORMATION | MB_OK);
+        return;
+    }
     int removed = CPlayer::GetInstance().RemoveInvalidSongs();
     if (removed > 0)
     {
@@ -5991,6 +6054,8 @@ void CMusicPlayerDlg::OnRemoveInvalidItems()
 afx_msg LRESULT CMusicPlayerDlg::OnListItemDragged(WPARAM wParam, LPARAM lParam)
 {
     if (!CPlayer::GetInstance().IsPlaylistMode())
+        return 0;
+    if (COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(CPlayer::GetInstance().GetPlaylistPath()))
         return 0;
 
     CWaitCursor wait_cursor;
@@ -6080,6 +6145,12 @@ void CMusicPlayerDlg::OnPlaylistAddUrl()
     // TODO: 在此添加命令处理程序代码
     if (!CPlayer::GetInstance().IsPlaylistMode())
         return;
+    if (COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(CPlayer::GetInstance().GetPlaylistPath()))
+    {
+        const wstring& info = theApp.m_str_table.LoadText(L"MSG_ONLINE_SYNC_PLAYLIST_READONLY");
+        MessageBox(info.c_str(), NULL, MB_ICONINFORMATION | MB_OK);
+        return;
+    }
 
     COpenUrlDlg input_dlg;
     if (input_dlg.DoModal() == IDOK)

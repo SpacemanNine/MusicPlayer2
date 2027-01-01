@@ -80,6 +80,7 @@ public:
     // 为“添加到播放列表”菜单缓存ListItem，总是与MenuMgr::AddToPlaylistMenu一致
     // 主线程可以从这里获取此菜单当前内容数据，***限制此对象仅能在主线程使用***
     CListCache m_playlist_cache;
+    std::vector<ListItem> m_add_to_playlist_items;
 
 protected:
     HICON m_hIcon;

@@ -4,6 +4,7 @@
 #include "stdafx.h"
 #include "MusicPlayer2.h"
 #include "CFloatPlaylistDlg.h"
+#include "OnlinePlaylistSync.h"
 #include "MusicPlayerDlg.h"
 #include "CRecentList.h"
 
@@ -133,7 +134,8 @@ void CFloatPlaylistDlg::GetPlaylistItemSelected()
 
 void CFloatPlaylistDlg::SetDragEnable()
 {
-    bool enable = CPlayer::GetInstance().IsPlaylistMode() && !theApp.m_media_lib_setting_data.disable_drag_sort && !m_searched;   //处于播放列表模式且不处理搜索状态时才允许拖动排序
+    bool is_synced = CPlayer::GetInstance().IsPlaylistMode() && COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(CPlayer::GetInstance().GetPlaylistPath());
+    bool enable = CPlayer::GetInstance().IsPlaylistMode() && !is_synced && !theApp.m_media_lib_setting_data.disable_drag_sort && !m_searched;   //处于非同步播放列表模式且不处理搜索状态时才允许拖动排序
     m_playlist_ctrl.SetDragEnable(enable);
 }
 

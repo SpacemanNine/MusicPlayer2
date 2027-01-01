@@ -630,6 +630,213 @@ int COnlineTrackManager::DeduplicateBoundLocalSongs(std::vector<SongInfo>& songs
     return removed;
 }
 
+bool COnlineTrackManager::FindLatestBoundUriForLocalKey(const std::wstring& norm_path, int cue_track, std::wstring& out_uri) const
+{
+    out_uri.clear();
+    if (norm_path.empty())
+        return false;
+
+    int target_cue = cue_track > 0 ? cue_track : 0;
+    std::shared_lock<std::shared_mutex> lock(m_mutex);
+    bool found = false;
+    std::int64_t best_time = -1;
+    std::wstring best_uri;
+
+    for (const auto& kv : m_bindings)
+    {
+        const auto& b = kv.second;
+        if (b.local_path.empty())
+            continue;
+        int b_cue = b.cue_track > 0 ? b.cue_track : 0;
+        if (b_cue != target_cue)
+            continue;
+        if (NormalizeLocalPathForCompare(b.local_path) != norm_path)
+            continue;
+
+        if (!found || b.updated_at > best_time || (b.updated_at == best_time && kv.first > best_uri))
+        {
+            found = true;
+            best_time = b.updated_at;
+            best_uri = kv.first;
+        }
+    }
+
+    if (found)
+        out_uri = best_uri;
+    return found;
+}
+
+bool COnlineTrackManager::FindLatestBoundUriForLocalSong(const SongInfo& song, std::wstring& out_uri) const
+{
+    std::wstring norm_path;
+    int cue_track = 0;
+    if (!GetPlainLocalKey(song, norm_path, cue_track))
+        return false;
+    return FindLatestBoundUriForLocalKey(norm_path, cue_track, out_uri);
+}
+
+SongInfo COnlineTrackManager::MakePlaceholderSongForUri(const std::wstring& uri) const
+{
+    SongInfo song;
+    song.file_path = uri;
+    EnrichSongInfo(song);
+    return song;
+}
+
+SongInfo COnlineTrackManager::BuildLocalSongFromBinding(const OnlineTrackBinding& binding) const
+{
+    SongInfo song;
+    if (binding.local_path.empty())
+        return song;
+    song.file_path = binding.local_path;
+    if (binding.cue_track > 0)
+    {
+        song.is_cue = true;
+        song.track = binding.cue_track;
+    }
+    SongInfo from_lib = CSongDataManager::GetInstance().GetSongInfo3(song);
+    if (!from_lib.file_path.empty())
+        return from_lib;
+    return song;
+}
+
+int COnlineTrackManager::UpgradeBoundLocalSongsInList(std::vector<SongInfo>& songs, int* cur_index) const
+{
+    if (songs.empty())
+        return 0;
+
+    // 1. 快照本地音频 key -> 最近绑定的云端 URI
+    struct BestBind { std::wstring uri; std::int64_t updated_at{}; };
+    std::unordered_map<std::wstring, BestBind> local_to_uri;
+    {
+        std::shared_lock<std::shared_mutex> lock(m_mutex);
+        if (m_bindings.empty())
+            return 0;
+        local_to_uri.reserve(m_bindings.size());
+        for (const auto& kv : m_bindings)
+        {
+            if (kv.second.local_path.empty())
+                continue;
+            std::wstring key = MakeLocalTrackKey(
+                NormalizeLocalPathForCompare(kv.second.local_path),
+                kv.second.cue_track > 0 ? kv.second.cue_track : 0);
+            auto it = local_to_uri.find(key);
+            if (it == local_to_uri.end()
+                || kv.second.updated_at > it->second.updated_at
+                || (kv.second.updated_at == it->second.updated_at && kv.first > it->second.uri))
+            {
+                local_to_uri[key] = { kv.first, kv.second.updated_at };
+            }
+        }
+    }
+
+    if (local_to_uri.empty())
+        return 0;
+
+    // 2. 预扫描列表中原本已存在的云端 URI 及其位置，避免原地升级产生重复云端条目
+    std::unordered_map<std::wstring, int> existing_uri_to_old_idx;
+    for (int i = 0; i < static_cast<int>(songs.size()); ++i)
+    {
+        if (IsOnlinePlaceholderUri(songs[i].file_path))
+        {
+            if (existing_uri_to_old_idx.find(songs[i].file_path) == existing_uri_to_old_idx.end())
+                existing_uri_to_old_idx[songs[i].file_path] = i;
+        }
+    }
+
+    int old_cur = (cur_index != nullptr) ? *cur_index : -1;
+    int redirected_old_cur = old_cur;
+    std::vector<SongInfo> result;
+    result.reserve(songs.size());
+    std::vector<int> old_to_new(songs.size(), -1);
+    std::unordered_map<std::wstring, int> upgraded_uri_to_old_idx;
+    int changed = 0;
+
+    for (int i = 0; i < static_cast<int>(songs.size()); ++i)
+    {
+        std::wstring local_path;
+        int local_cue = 0;
+        if (GetPlainLocalKey(songs[i], local_path, local_cue))
+        {
+            auto it = local_to_uri.find(MakeLocalTrackKey(local_path, local_cue));
+            if (it != local_to_uri.end())
+            {
+                const std::wstring& target_uri = it->second.uri;
+                auto existing_it = existing_uri_to_old_idx.find(target_uri);
+                if (existing_it != existing_uri_to_old_idx.end())
+                {
+                    // 列表中原本已有该云端条目，直接去重并把当前索引重定向到云端条目
+                    if (i == old_cur)
+                        redirected_old_cur = existing_it->second;
+                    ++changed;
+                    continue;
+                }
+                auto up_it = upgraded_uri_to_old_idx.find(target_uri);
+                if (up_it != upgraded_uri_to_old_idx.end())
+                {
+                    // 列表中稍早位置已有另一份同文件升级后的云端条目，去重
+                    if (i == old_cur)
+                        redirected_old_cur = up_it->second;
+                    ++changed;
+                    continue;
+                }
+                upgraded_uri_to_old_idx[target_uri] = i;
+                old_to_new[i] = static_cast<int>(result.size());
+                result.push_back(MakePlaceholderSongForUri(target_uri));
+                ++changed;
+                continue;
+            }
+        }
+        old_to_new[i] = static_cast<int>(result.size());
+        result.push_back(std::move(songs[i]));
+    }
+
+    if (changed > 0)
+    {
+        songs = std::move(result);
+        if (cur_index != nullptr)
+        {
+            if (redirected_old_cur >= 0 && redirected_old_cur < static_cast<int>(old_to_new.size()) && old_to_new[redirected_old_cur] >= 0)
+                *cur_index = old_to_new[redirected_old_cur];
+            else if (*cur_index >= static_cast<int>(songs.size()))
+                *cur_index = songs.empty() ? 0 : static_cast<int>(songs.size()) - 1;
+        }
+    }
+    return changed;
+}
+
+int COnlineTrackManager::SplitUnboundUriInList(std::vector<SongInfo>& songs, const std::wstring& uri, const SongInfo& old_local_song, int* cur_index) const
+{
+    if (songs.empty() || !IsOnlinePlaceholderUri(uri))
+        return 0;
+
+    std::wstring old_norm_path;
+    int old_cue = 0;
+    if (!GetPlainLocalKey(old_local_song, old_norm_path, old_cue))
+        return 0;
+    std::wstring target_local_key = MakeLocalTrackKey(old_norm_path, old_cue);
+
+    int uri_pos = -1;
+    bool already_has_local = false;
+    for (int i = 0; i < static_cast<int>(songs.size()); ++i)
+    {
+        if (uri_pos < 0 && songs[i].file_path == uri)
+            uri_pos = i;
+        std::wstring lp;
+        int lc = 0;
+        if (GetPlainLocalKey(songs[i], lp, lc) && MakeLocalTrackKey(lp, lc) == target_local_key)
+            already_has_local = true;
+    }
+
+    if (uri_pos < 0 || already_has_local)
+        return 0;
+
+    songs.insert(songs.begin() + uri_pos + 1, old_local_song);
+    if (cur_index != nullptr && *cur_index > uri_pos)
+        (*cur_index)++;
+    return 1;
+}
+
 void COnlineTrackManager::EnrichSongInfo(SongInfo& song) const
 {
     if (!IsOnlinePlaceholderUri(song.file_path))

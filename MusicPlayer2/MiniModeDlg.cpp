@@ -4,6 +4,7 @@
 #include "stdafx.h"
 #include "MusicPlayer2.h"
 #include "MiniModeDlg.h"
+#include "OnlinePlaylistSync.h"
 #include "MusicPlayerDlg.h"
 #include "MiniModeUserUi.h"
 #include "SongInfoHelper.h"
@@ -345,7 +346,8 @@ void CMiniModeDlg::SetTransparency()
 
 void CMiniModeDlg::SetDragEnable()
 {
-    m_playlist_ctrl.SetDragEnable(CPlayer::GetInstance().IsPlaylistMode() && !theApp.m_media_lib_setting_data.disable_drag_sort);
+    bool is_synced = CPlayer::GetInstance().IsPlaylistMode() && COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(CPlayer::GetInstance().GetPlaylistPath());
+    m_playlist_ctrl.SetDragEnable(CPlayer::GetInstance().IsPlaylistMode() && !is_synced && !theApp.m_media_lib_setting_data.disable_drag_sort);
 }
 
 void CMiniModeDlg::GetPlaylistItemSelected()

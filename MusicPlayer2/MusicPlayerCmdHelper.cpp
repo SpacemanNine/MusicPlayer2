@@ -124,6 +124,12 @@ bool CMusicPlayerCmdHelper::OnAddToNewPlaylist(std::function<void(std::vector<So
         get_song_list(selected_item_path);
         
         playlist_path = theApp.m_playlist_dir + playlist_name + PLAYLIST_EXTENSION;
+        if (COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(playlist_path))
+        {
+            wstring info = theApp.m_str_table.LoadText(L"MSG_ONLINE_SYNC_PLAYLIST_READONLY");
+            GetOwner()->MessageBox(info.c_str(), NULL, MB_ICONINFORMATION | MB_OK);
+            return false;
+        }
         // 创建新的空播放列表
         if (!CRecentList::Instance().AddNewItem(ListItem{ LT_PLAYLIST, playlist_path }))
         {
@@ -222,8 +228,8 @@ bool CMusicPlayerCmdHelper::OnAddToPlaylistCommand(std::function<void(std::vecto
             ListItem list_item{};
 
             CMusicPlayerDlg* pPlayerDlg = CMusicPlayerDlg::GetInstance();
-            if (index >= 0 && index < static_cast<int>(pPlayerDlg->m_playlist_cache.size()))
-                list_item = pPlayerDlg->m_playlist_cache.at(index);
+            if (index >= 0 && index < static_cast<int>(pPlayerDlg->m_add_to_playlist_items.size()))
+                list_item = pPlayerDlg->m_add_to_playlist_items.at(index);
 
             if (CCommon::FileExist(list_item.path))
             {
@@ -1141,6 +1147,12 @@ bool CMusicPlayerCmdHelper::OnRemoveFromPlaylist(const ListItem& list_item, cons
     if (songs.empty())
         return false;
     ASSERT(list_item.type == LT_PLAYLIST);
+    if (COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(list_item.path))
+    {
+        wstring info = theApp.m_str_table.LoadText(L"MSG_ONLINE_SYNC_PLAYLIST_READONLY");
+        GetOwner()->MessageBox(info.c_str(), NULL, MB_ICONINFORMATION | MB_OK);
+        return false;
+    }
     wstring playlist_display_name = list_item.GetDisplayName();
     wstring info;
     if (songs.size() == 1)
@@ -1189,6 +1201,12 @@ bool CMusicPlayerCmdHelper::OnRemoveFromCurrentPlaylist(const std::vector<int>& 
     ListItem cur_list = CRecentList::Instance().GetCurrentList();
     if (!indexs.empty() && cur_list.type == LT_PLAYLIST)
     {
+        if (COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(cur_list.path))
+        {
+            wstring info = theApp.m_str_table.LoadText(L"MSG_ONLINE_SYNC_PLAYLIST_READONLY");
+            GetOwner()->MessageBox(info.c_str(), NULL, MB_ICONINFORMATION | MB_OK);
+            return false;
+        }
         std::wstring playlist_name = cur_list.GetDisplayName();
         std::wstring info;
         if (indexs.size() == 1)
@@ -1332,9 +1350,22 @@ bool CMusicPlayerCmdHelper::BindOnlineTrackWithFileDialog(int track, bool play_a
         return false;
 
     wstring bound_uri = song.file_path;
-    COnlineTrackManager::GetInstance().SetBinding(bound_uri, local_path, cue_track, "manual");
-    COnlineTrackManager::GetInstance().EnrichSongInfo(song);
-    CPlayer::GetInstance().DeduplicateBoundLocalInCurrentPlaylist();
+    auto& online_mgr = COnlineTrackManager::GetInstance();
+    std::vector<std::pair<std::wstring, SongInfo>> splits;
+    OnlineTrackBinding old_binding;
+    if (online_mgr.GetBinding(bound_uri, old_binding) && !old_binding.local_path.empty())
+    {
+        bool same_target =
+            COnlineTrackManager::NormalizeLocalPathForCompare(old_binding.local_path) == COnlineTrackManager::NormalizeLocalPathForCompare(local_path)
+            && (old_binding.cue_track > 0 ? old_binding.cue_track : 0) == (cue_track > 0 ? cue_track : 0);
+        if (!same_target)
+        {
+            splits.emplace_back(bound_uri, online_mgr.BuildLocalSongFromBinding(old_binding));
+        }
+    }
+
+    online_mgr.SetBinding(bound_uri, local_path, cue_track, "manual");
+    COnlinePlaylistSyncMgr::GetInstance().PropagateBindingChangesToLocalPlaylists(splits, true);
 
     // 若去重移除了位于当前项之前的冗余本地条目，重新按 URI 定位待播索引
     int target_track = track;
@@ -1553,6 +1584,12 @@ void CMusicPlayerCmdHelper::OnSetSongMultiVersion(SongInfo& song, int version_in
 void CMusicPlayerCmdHelper::AddToPlaylist(const std::vector<SongInfo>& songs, const std::wstring& playlist_path)
 {
     CMusicPlayerDlg* pPlayerDlg = CMusicPlayerDlg::GetInstance();
+    if (COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(playlist_path))
+    {
+        const wstring& info = theApp.m_str_table.LoadText(L"MSG_ONLINE_SYNC_PLAYLIST_READONLY");
+        GetOwner()->MessageBox(info.c_str(), NULL, MB_ICONINFORMATION | MB_OK);
+        return;
+    }
     if (CPlayer::GetInstance().IsPlaylistMode() && playlist_path == CPlayer::GetInstance().GetPlaylistPath())
     {
         int rtn = CPlayer::GetInstance().AddSongsToPlaylist(songs);

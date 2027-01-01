@@ -105,7 +105,7 @@ public:
     // 拉取云端歌单列表（created + collected）
     bool FetchRemotePlaylists(std::vector<OnlinePlaylistInfo>& out_list, std::wstring& err_msg, OnlineSyncProgressCallback progress_cb = nullptr);
 
-    // 同步指定云端歌单到本地 .playlist（保留手动混入的本地曲目，绝不删除磁盘本地文件）
+    // 同步指定云端歌单到本地 .playlist（纯云端镜像，移除已不存在的旧条目但绝不删除磁盘本地文件）
     bool SyncPlaylist(const OnlinePlaylistInfo& remote_pl, std::wstring& out_local_playlist_path, OnlineSyncMergeStats& out_stats, std::wstring& err_msg, OnlineSyncProgressCallback progress_cb = nullptr);
     bool SyncPlaylistDetailed(const OnlinePlaylistInfo& remote_pl, std::wstring& out_local_playlist_path, OnlineSyncMergeStats& out_stats, std::wstring& err_msg, OnlineSyncDetailedCallback detail_cb = nullptr, const std::atomic<bool>* cancel_flag = nullptr);
 
@@ -116,6 +116,13 @@ public:
     // 从标准 JSON 或导出的 ncm-cli JSON 文件导入/同步
     bool ImportFromJsonFile(const std::wstring& json_file_path, std::wstring& out_local_playlist_path, OnlineSyncMergeStats& out_stats, std::wstring& err_msg);
     bool ImportFromJsonFileDetailed(const std::wstring& json_file_path, std::wstring& out_local_playlist_path, OnlineSyncMergeStats& out_stats, std::wstring& err_msg, OnlineSyncDetailedCallback detail_cb = nullptr, const std::atomic<bool>* cancel_flag = nullptr);
+
+    // 当全局绑定发生变更（绑定/重新关联/解除关联）时，同步更新所有非同步本地播放列表：
+    // - splits_to_insert: 需要拆分回普通本地条目的 (uri, old_local_song) 列表（用于解除关联或重新关联时的旧文件）
+    // - run_upgrade: 是否扫描并把已关联的普通本地条目自动升级为云端占位曲目
+    void PropagateBindingChangesToLocalPlaylists(
+        const std::vector<std::pair<std::wstring, SongInfo>>& splits_to_insert,
+        bool run_upgrade);
 
     // 纯逻辑工具方法（便于单元测试）
     static bool ParseStandardPlaylistJson(const std::string& json_utf8, std::wstring& out_playlist_name, std::wstring& out_platform, std::vector<OnlineTrackMeta>& out_tracks, std::wstring& err_msg);

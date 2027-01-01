@@ -5,6 +5,8 @@
 #include "MusicPlayer2.h"
 #include "Playlist.h"
 #include "CRecentList.h"
+#include "Player.h"
+#include "MusicPlayerCmdHelper.h"
 #include "nlohmann/json.hpp"
 #include <chrono>
 #include <thread>
@@ -892,9 +894,8 @@ std::vector<SongInfo> COnlinePlaylistSyncMgr::MergeSyncedPlaylist(
     stats = OnlineSyncMergeStats{};
     stats.total_remote_count = static_cast<int>(remote_tracks.size());
 
-    // 1. 统计当前已存在的该平台占位曲目，以及手动混入的本地曲目/其他平台曲目
+    // 1. 统计当前已存在的该平台占位曲目（云端同步歌单采用纯云端镜像模式，旧的本地混入条目仅从列表移除，绝不删磁盘文件）
     std::unordered_set<std::wstring> existing_platform_uris;
-    std::vector<SongInfo> preserved_non_synced_songs;
 
     for (const auto& song : existing_songs)
     {
@@ -905,18 +906,12 @@ std::vector<SongInfo> COnlinePlaylistSyncMgr::MergeSyncedPlaylist(
         {
             existing_platform_uris.insert(song.file_path);
         }
-        else
-        {
-            preserved_non_synced_songs.push_back(song);
-        }
     }
 
-    // 2. 按云端最新顺序构建占位曲目（去重）并记录已绑定占位曲目覆盖的本地音频 key
-    auto& online_mgr = COnlineTrackManager::GetInstance();
+    // 2. 按云端最新顺序构建占位曲目（去重）
     std::vector<SongInfo> merged;
-    merged.reserve(remote_tracks.size() + preserved_non_synced_songs.size());
+    merged.reserve(remote_tracks.size());
     std::unordered_set<std::wstring> remote_uris_seen;
-    std::unordered_set<std::wstring> bound_local_keys;
 
     for (const auto& meta : remote_tracks)
     {
@@ -930,13 +925,6 @@ std::vector<SongInfo> COnlinePlaylistSyncMgr::MergeSyncedPlaylist(
         else
             stats.added_count++;
 
-        std::wstring bound_path;
-        int bound_cue = 0;
-        if (online_mgr.GetBoundLocalKey(uri, bound_path, bound_cue))
-        {
-            bound_local_keys.insert(COnlineTrackManager::MakeLocalTrackKey(bound_path, bound_cue));
-        }
-
         SongInfo placeholder = MakePlaceholderSongFromMeta(meta, p);
         merged.push_back(std::move(placeholder));
     }
@@ -946,20 +934,6 @@ std::vector<SongInfo> COnlinePlaylistSyncMgr::MergeSyncedPlaylist(
     {
         if (remote_uris_seen.count(old_uri) == 0)
             stats.removed_placeholder_count++;
-    }
-
-    // 4. 保留用户在同步歌单里手动混入的本地曲目（若已被云端占位曲目绑定则自动去重）
-    for (auto& local_song : preserved_non_synced_songs)
-    {
-        std::wstring local_path;
-        int local_cue = 0;
-        if (COnlineTrackManager::GetPlainLocalKey(local_song, local_path, local_cue))
-        {
-            if (bound_local_keys.count(COnlineTrackManager::MakeLocalTrackKey(local_path, local_cue)) > 0)
-                continue;
-        }
-        merged.push_back(std::move(local_song));
-        stats.preserved_local_count++;
     }
 
     return merged;
@@ -1279,3 +1253,71 @@ bool COnlinePlaylistSyncMgr::ImportFromJsonFileDetailed(
     emit(100, theApp.m_str_table.LoadText(L"MSG_ONLINE_REFRESH_STAGE_DONE"), L"");
     return true;
 }
+
+void COnlinePlaylistSyncMgr::PropagateBindingChangesToLocalPlaylists(
+    const std::vector<std::pair<std::wstring, SongInfo>>& splits_to_insert,
+    bool run_upgrade)
+{
+    if (splits_to_insert.empty() && !run_upgrade)
+        return;
+
+    auto& online_mgr = COnlineTrackManager::GetInstance();
+    bool cur_is_playlist = CPlayer::GetInstance().IsPlaylistMode();
+    std::wstring cur_pl_norm = cur_is_playlist
+        ? COnlineTrackManager::NormalizeLocalPathForCompare(CPlayer::GetInstance().GetPlaylistPath())
+        : std::wstring();
+
+    // 1. 扫描所有磁盘上的非同步 .playlist 文件（跳过当前正在播放的列表，它由 CPlayer 在内存中更新并保存）
+    bool any_disk_playlist_changed = false;
+    if (!theApp.m_playlist_dir.empty())
+    {
+        std::wstring pattern = theApp.m_playlist_dir + L"*" PLAYLIST_EXTENSION;
+        WIN32_FIND_DATAW find_data{};
+        HANDLE hFind = FindFirstFileW(pattern.c_str(), &find_data);
+        if (hFind != INVALID_HANDLE_VALUE)
+        {
+            do
+            {
+                if ((find_data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+                    continue;
+                std::wstring pl_path = theApp.m_playlist_dir + find_data.cFileName;
+                if (IsSyncedPlaylist(pl_path))
+                    continue;
+                if (!cur_pl_norm.empty() && COnlineTrackManager::NormalizeLocalPathForCompare(pl_path) == cur_pl_norm)
+                    continue;
+
+                CPlaylistFile pl_file;
+                pl_file.LoadFromFile(pl_path);
+                std::vector<SongInfo> songs;
+                pl_file.MoveToSongList(songs);
+                if (songs.empty())
+                    continue;
+
+                int changed = 0;
+                for (const auto& sp : splits_to_insert)
+                {
+                    changed += online_mgr.SplitUnboundUriInList(songs, sp.first, sp.second, nullptr);
+                }
+                if (run_upgrade)
+                {
+                    changed += online_mgr.UpgradeBoundLocalSongsInList(songs, nullptr);
+                }
+                if (changed > 0)
+                {
+                    CPlaylistFile::SavePlaylistToFile(songs, pl_path, CPlaylistFile::PL_PLAYLIST);
+                    any_disk_playlist_changed = true;
+                }
+            } while (FindNextFileW(hFind, &find_data));
+            FindClose(hFind);
+        }
+    }
+
+    // 2. 更新当前正在播放的列表（非同步列表执行拆分/升级并写盘，同步列表仅刷新元数据）
+    int cur_changed = CPlayer::GetInstance().ApplyOnlineBindingChangesToCurrentPlaylist(splits_to_insert, run_upgrade);
+
+    if (any_disk_playlist_changed && cur_changed == 0)
+    {
+        CMusicPlayerCmdHelper::RefreshMediaTabData(CMusicPlayerCmdHelper::ML_PLAYLIST);
+    }
+}
+

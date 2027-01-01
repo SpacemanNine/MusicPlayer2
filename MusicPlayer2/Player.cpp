@@ -15,6 +15,7 @@
 #include "MediaLibHelper.h"
 #include "SongMultiVersion.h"
 #include "OnlineTrackManager.h"
+#include "OnlinePlaylistSync.h"
 
 CPlayer CPlayer::m_instance;
 
@@ -231,6 +232,22 @@ UINT CPlayer::IniPlaylistThreadFunc(LPVOID lpParam)
         CAudioCommon::GetAudioInfo(play_list, update_cnt, exit_flag, pInfo->process_percent, pInfo->refresh_mode);
         // 将媒体库内信息更新到播放列表
         CSongDataManager::GetInstance().LoadSongsInfo(play_list);
+        if (pInfo->playlist_mode && !GetInstance().m_playlist_path.empty()
+            && !COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(GetInstance().m_playlist_path))
+        {
+            if (!cur_song.file_path.empty())
+            {
+                std::wstring upgraded_uri;
+                if (COnlineTrackManager::GetInstance().FindLatestBoundUriForLocalSong(cur_song, upgraded_uri))
+                {
+                    cur_song = COnlineTrackManager::GetInstance().MakePlaceholderSongForUri(upgraded_uri);
+                }
+            }
+            if (COnlineTrackManager::GetInstance().UpgradeBoundLocalSongsInList(play_list, nullptr) > 0)
+            {
+                CPlaylistFile::SavePlaylistToFile(play_list, GetInstance().m_playlist_path, CPlaylistFile::PL_PLAYLIST);
+            }
+        }
         COnlineTrackManager::GetInstance().EnrichPlaylistSongs(play_list);
     }
 
@@ -1494,6 +1511,7 @@ int CPlayer::AddSongsToPlaylist(const vector<SongInfo>& songs)
 {
     // 此方法仅限已处于播放列表模式时使用
     if (m_playlist_mode != PM_PLAYLIST || m_playlist_path.empty()) return -2;
+    if (COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(m_playlist_path)) return -3;
     // 这里有必要暂时关闭，故保存播放状态，AddSongsToPlaylist可能将歌曲插入到开头导致index不再准确
     // 待到将来万一m_playlist的多线程问题彻底修好以后或许可以做不停止的重新初始化
     if (!BeforeIniPlayList(true, true))
@@ -2042,6 +2060,7 @@ void CPlayer::AfterRemoveSong(bool is_current)
 bool CPlayer::RemoveSong(int index, bool skip_locking)
 {
     if (IsPlaylistEmpty()) return false;                    // 播放列表为空（或有一个占位SongInfo）返回
+    if (m_playlist_mode == PM_PLAYLIST && COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(m_playlist_path)) return false;
     // if (!m_playlist_mode) return false;                     // 不是播放列表模式返回（文件夹模式可以“从磁盘删除”）
     if (index < 0 || index >= GetSongNum()) return false;   // index无效返回
     if (m_loading) return false;                            // 播放列表载入中返回
@@ -2062,6 +2081,7 @@ bool CPlayer::RemoveSong(int index, bool skip_locking)
 void CPlayer::RemoveSongs(vector<int> indexes, bool skip_locking)
 {
     if (IsPlaylistEmpty()) return;                          // 播放列表为空（或有一个占位SongInfo）返回
+    if (m_playlist_mode == PM_PLAYLIST && COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(m_playlist_path)) return;
     // if (!m_playlist_mode) return;                           // 不是播放列表模式返回（文件夹模式可以“从磁盘删除”）
     if (m_loading) return;                                  // 播放列表载入中返回
     int list_size{ GetSongNum() };
@@ -2091,6 +2111,7 @@ int CPlayer::RemoveSameSongs()
 {
     if (GetSongNum() < 2) return 0;                             // 播放列表为空或仅含有一个元素则返回
     if (m_playlist_mode != PM_PLAYLIST) return 0;               // 不是播放列表模式返回
+    if (COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(m_playlist_path)) return 0;
     if (m_loading) return 0;                                    // 播放列表载入中返回
     if (!GetPlayStatusMutex().try_lock_for(std::chrono::milliseconds(1000))) return 0;  // 取得播放状态锁失败返回
 
@@ -2143,10 +2164,46 @@ int CPlayer::DeduplicateBoundLocalInCurrentPlaylist()
     return removed;
 }
 
+int CPlayer::ApplyOnlineBindingChangesToCurrentPlaylist(
+    const std::vector<std::pair<std::wstring, SongInfo>>& splits_to_insert,
+    bool run_upgrade)
+{
+    if (m_loading) return 0;
+    if (!GetPlayStatusMutex().try_lock_for(std::chrono::milliseconds(1000))) return 0;
+
+    auto& online_mgr = COnlineTrackManager::GetInstance();
+    int changed = 0;
+    if (m_playlist_mode == PM_PLAYLIST && !m_playlist.empty() && !m_playlist.front().IsEmpty())
+    {
+        bool is_synced = COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(m_playlist_path);
+        if (!is_synced)
+        {
+            for (const auto& sp : splits_to_insert)
+            {
+                changed += online_mgr.SplitUnboundUriInList(m_playlist, sp.first, sp.second, &m_index);
+            }
+            if (run_upgrade)
+            {
+                changed += online_mgr.UpgradeBoundLocalSongsInList(m_playlist, &m_index);
+            }
+        }
+    }
+
+    online_mgr.EnrichPlaylistSongs(m_playlist);
+    if (changed > 0)
+    {
+        AfterRemoveSong(false);
+    }
+
+    GetPlayStatusMutex().unlock();
+    return changed;
+}
+
 int CPlayer::RemoveInvalidSongs()
 {
     if (IsPlaylistEmpty()) return 0;                            // 播放列表为空或仅含有一个元素则返回
     if (m_playlist_mode != PM_PLAYLIST) return 0;               // 不是播放列表模式返回
+    if (COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(m_playlist_path)) return 0;
     if (m_loading) return 0;                                    // 播放列表载入中返回
     if (!GetPlayStatusMutex().try_lock_for(std::chrono::milliseconds(1000))) return 0;  // 取得播放状态锁失败返回
 
@@ -2177,6 +2234,7 @@ void CPlayer::ClearPlaylist()
 {
     if (IsPlaylistEmpty()) return;                          // 播放列表为空（或有一个占位SongInfo）返回
     if (m_playlist_mode != PM_PLAYLIST) return;             // 不是播放列表模式返回
+    if (COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(m_playlist_path)) return;
     if (m_loading) return;                                  // 播放列表载入中返回
     if (!GetPlayStatusMutex().try_lock_for(std::chrono::milliseconds(1000))) return;  // 取得播放状态锁失败返回
 
@@ -2192,6 +2250,8 @@ bool CPlayer::MoveUp(int first, int last)
     if (m_loading)
         return false;
     if (m_playlist_mode != PM_PLAYLIST)
+        return false;
+    if (COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(m_playlist_path))
         return false;
 
     if (first <= 0 || last >= GetSongNum() || last < first)
@@ -2218,6 +2278,8 @@ bool CPlayer::MoveDown(int first, int last)
         return false;
     if (m_playlist_mode != PM_PLAYLIST)
         return false;
+    if (COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(m_playlist_path))
+        return false;
 
     if (first < 0 || last >= GetSongNum() - 1 || last < first)
         return false;
@@ -2242,6 +2304,8 @@ int CPlayer::MoveItems(std::vector<int> indexes, int dest)
     if (m_loading)
         return -1;
     if (m_playlist_mode != PM_PLAYLIST)
+        return -1;
+    if (COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(m_playlist_path))
         return -1;
 
     if (std::find(indexes.begin(), indexes.end(), dest) != indexes.end())

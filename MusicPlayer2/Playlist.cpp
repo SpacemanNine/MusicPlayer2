@@ -115,11 +115,19 @@ void CPlaylistFile::SavePlaylistToFile(const vector<SongInfo>& song_list, const 
         for (const auto& item : song_list)
         {
             if (item.file_path.empty()) continue;   // 不保存没有音频路径的项目
+            SongInfo source_item = item;
+            if (COnlineTrackManager::IsOnlinePlaceholderUri(item.file_path))
+            {
+                SongInfo resolved;
+                if (!COnlineTrackManager::GetInstance().ResolveLocalSong(item, resolved) || resolved.file_path.empty())
+                    continue;   // 未关联本地文件的占位曲目无法导出到 M3U/M3U8，直接跳过
+                source_item = std::move(resolved);
+            }
             // song_list可能来自LoadFromFile含有信息不足，此处先从媒体库载入最新数据，媒体库不存在的话会原样返回item
-            SongInfo song = CSongDataManager::GetInstance().GetSongInfo3(item);
+            SongInfo song = CSongDataManager::GetInstance().GetSongInfo3(source_item);
             //如果从媒体库中查询到的曲目的标签信息是空的，则使用原始的标签信息
             if (song.IsTagEmpty())
-                song.CopyAudioTag(item);
+                song.CopyAudioTag(source_item);
             if (song.is_cue)
             {
                 //如果播放列表中的项目是cue，且该cue文件没有保存过，则将其保存
@@ -185,8 +193,15 @@ int CPlaylistFile::AddSongsToPlaylist(const vector<SongInfo>& songs, bool insert
 
     int appended{};
     int upgraded{};
-    for (const auto& file : songs)
+    for (const auto& orig_file : songs)
     {
+        SongInfo file = orig_file;
+        std::wstring auto_uri;
+        if (online_mgr.FindLatestBoundUriForLocalSong(file, auto_uri))
+        {
+            file = online_mgr.MakePlaceholderSongForUri(auto_uri);
+        }
+
         std::wstring ek = make_exact_key(file);
         if (exact_keys.count(ek) > 0)
             continue;

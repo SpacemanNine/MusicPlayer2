@@ -293,6 +293,10 @@ public:
     bool PlayFirstPlayableIfNeeded();
     // 移除当前播放列表中已被已绑定云端占位曲目覆盖的冗余本地条目（仅修改播放列表，不删磁盘文件）
     int DeduplicateBoundLocalInCurrentPlaylist();
+    // 全局绑定变更后同步更新当前播放列表（非同步列表支持拆分旧本地曲目与自动升级绑定；同步列表仅刷新元数据）
+    int ApplyOnlineBindingChangesToCurrentPlaylist(
+        const std::vector<std::pair<std::wstring, SongInfo>>& splits_to_insert,
+        bool run_upgrade);
     // 设置指定序号歌曲为下一首播放的歌曲，无效的index会被忽略
     bool PlayAfterCurrentTrack(const std::vector<int>& tracks_to_play);
     // 设置指定SongInfo为下一首播放的歌曲，不存在于m_playlist的条目会被忽略

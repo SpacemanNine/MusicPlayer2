@@ -2,6 +2,7 @@
 #include "OnlineMatchPreviewDlg.h"
 #include "OnlineBindMediaLibDlg.h"
 #include "OnlineTrackManager.h"
+#include "OnlinePlaylistSync.h"
 #include "FilterHelper.h"
 #include "FilePathHelper.h"
 #include "MusicPlayer2.h"
@@ -292,6 +293,8 @@ void COnlineMatchPreviewDlg::OnBtnCheckHigh()
 void COnlineMatchPreviewDlg::OnBtnApply()
 {
     m_applied_count = 0;
+    auto& online_mgr = COnlineTrackManager::GetInstance();
+    std::vector<std::pair<std::wstring, SongInfo>> splits;
     for (const auto& entry : m_entries)
     {
         if (!entry.checked || !entry.HasLocalSelection())
@@ -299,13 +302,29 @@ void COnlineMatchPreviewDlg::OnBtnApply()
         std::wstring local_path = entry.GetSelectedLocalPath();
         if (local_path.empty())
             continue;
+        int new_cue = entry.GetSelectedCueTrack();
+        OnlineTrackBinding old_binding;
+        if (online_mgr.GetBinding(entry.online_song.file_path, old_binding) && !old_binding.local_path.empty())
+        {
+            bool same_target =
+                COnlineTrackManager::NormalizeLocalPathForCompare(old_binding.local_path) == COnlineTrackManager::NormalizeLocalPathForCompare(local_path)
+                && (old_binding.cue_track > 0 ? old_binding.cue_track : 0) == (new_cue > 0 ? new_cue : 0);
+            if (!same_target)
+            {
+                splits.emplace_back(entry.online_song.file_path, online_mgr.BuildLocalSongFromBinding(old_binding));
+            }
+        }
         std::string bind_type = entry.manual_local_path.empty() ? "auto" : "manual";
-        COnlineTrackManager::GetInstance().SetBinding(
+        online_mgr.SetBinding(
             entry.online_song.file_path,
             local_path,
-            entry.GetSelectedCueTrack(),
+            new_cue,
             bind_type);
         m_applied_count++;
+    }
+    if (m_applied_count > 0)
+    {
+        COnlinePlaylistSyncMgr::GetInstance().PropagateBindingChangesToLocalPlaylists(splits, true);
     }
     EndDialog(IDOK);
 }

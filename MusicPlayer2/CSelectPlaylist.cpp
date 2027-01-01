@@ -10,6 +10,7 @@
 #include "MusicPlayerCmdHelper.h"
 #include "PlaylistPropertiesDlg.h"
 #include "CRecentList.h"
+#include "OnlinePlaylistSync.h"
 
 // CSelectPlaylist 对话框
 
@@ -445,15 +446,21 @@ void CSelectPlaylistDlg::OnInitMenu(CMenu* pMenu)
     bool select_valid = !list_item.empty();
     bool is_spec_playlist = CRecentList::IsSpecPlaylist(list_item);
     bool is_cant_del = CRecentList::IsSpecPlaylist(list_item, CRecentList::PT_DEFAULT) || CRecentList::IsSpecPlaylist(list_item, CRecentList::PT_FAVOURITE);
+    bool is_synced_playlist = select_valid && COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(list_item.path);
 
     pMenu->EnableMenuItem(ID_RENAME_PLAYLIST, MF_BYCOMMAND | (select_valid && !is_spec_playlist ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_DELETE_PLAYLIST, MF_BYCOMMAND | (select_valid && !is_cant_del ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_PLAY_PLAYLIST, MF_BYCOMMAND | (select_valid ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_SAVE_AS_NEW_PLAYLIST, MF_BYCOMMAND | (select_valid ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_PLAYLIST_SAVE_AS, MF_BYCOMMAND | (select_valid ? MF_ENABLED : MF_GRAYED));
-    pMenu->EnableMenuItem(ID_PLAYLIST_FIX_PATH_ERROR, MF_BYCOMMAND | (select_valid ? MF_ENABLED : MF_GRAYED));
+    pMenu->EnableMenuItem(ID_PLAYLIST_FIX_PATH_ERROR, MF_BYCOMMAND | (select_valid && !is_synced_playlist ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_PLAYLIST_BROWSE_FILE, MF_BYCOMMAND | (select_valid ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_LIB_PLAYLIST_PROPERTIES, MF_BYCOMMAND | (select_valid ? MF_ENABLED : MF_GRAYED));
+    if (is_synced_playlist)
+    {
+        pMenu->EnableMenuItem(ID_REMOVE_FROM_PLAYLIST, MF_BYCOMMAND | MF_GRAYED);
+        pMenu->EnableMenuItem(ID_DELETE_FROM_DISK, MF_BYCOMMAND | MF_GRAYED);
+    }
 
     switch (CRecentList::Instance().GetSortMode(LT_PLAYLIST))
     {

@@ -6,6 +6,7 @@
 #include "AddToPlaylistDlg.h"
 #include "FilePathHelper.h"
 #include "ListCache.h"
+#include "OnlinePlaylistSync.h"
 
 // CAddToPlaylistDlg 对话框
 
@@ -81,11 +82,13 @@ BOOL CAddToPlaylistDlg::OnInitDialog()
 
     m_search_edit.SetCueBanner(theApp.m_str_table.LoadText(L"TXT_SEARCH_PROMPT").c_str(), TRUE);
 
-    //初始化列表
+    //初始化列表（排除云端同步歌单，云端同步歌单采用纯云端镜像模式，不允许手动添加歌曲）
     CListCache list_cache(CListCache::SubsetType::ST_PLAYLIST_NO_SPEC);
     list_cache.reload();
     for (size_t i{}; i < list_cache.size(); ++i)
     {
+        if (COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(list_cache.at(i).path))
+            continue;
         PlaylistItemInfo item;
         item.raw_name = list_cache.at(i).GetDisplayName();
         item.display_name = list_cache.at(i).GetDisplayNameWithTag();
