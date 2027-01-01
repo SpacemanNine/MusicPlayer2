@@ -30,25 +30,24 @@ jobs:
         uses: microsoft/setup-msbuild@v2
       - name: 编译
         run: msbuild -t:Build '-p:Configuration=Release;platform=x64' -m:4
-      - name: 复制文件到 Release 文件夹
-        run: cp -R ./MusicPlayer2/language/ ./x64/Release/
-      - name: 上传文件
-        uses: actions/upload-artifact@v4
-        with:
-          name: MusicPlayer2.x64
-          path: |
-            ./x64/Release/*.exe
-            ./x64/Release/*.dll
-            ./x64/Release/language/
-      - name: 打包其他文件
+      - name: 组装完整绿色版 (x64)
         run: |
-          cd x64/Release
-          7z a -mx9 '../../MusicPlayer2.x64.other.7z' '-x!*.exe' '-x!*.dll' './*'
-      - name: 上传其他文件
+          $baseZip = "upstream_x64.zip"
+          Invoke-WebRequest "https://github.com/zhongyang219/MusicPlayer2/releases/download/V2.78/MusicPlayer2_V2.78_x64.zip" -OutFile $baseZip
+          Expand-Archive -Path $baseZip -DestinationPath "./portable_raw_x64" -Force
+          $exeFile = Get-ChildItem -Path "./portable_raw_x64" -Filter "MusicPlayer2.exe" -Recurse | Select-Object -First 1
+          $pkgDir = $exeFile.Directory.FullName
+          Copy-Item -Path "./x64/Release/*.exe" -Destination $pkgDir -Force
+          Copy-Item -Path "./x64/Release/*.dll" -Destination $pkgDir -Force
+          $langDir = Join-Path $pkgDir "language"
+          New-Item -ItemType Directory -Force -Path $langDir | Out-Null
+          Copy-Item -Path "./MusicPlayer2/language/*" -Destination $langDir -Recurse -Force
+          Move-Item -Path $pkgDir -Destination "./MusicPlayer2_x64_portable"
+      - name: 上传完整绿色版 (x64)
         uses: actions/upload-artifact@v4
         with:
-          name: MusicPlayer2.x64.other
-          path: ./MusicPlayer2.x64.other.7z
+          name: MusicPlayer2_x64_portable
+          path: ./MusicPlayer2_x64_portable/
   build-x86:
     runs-on: windows-latest
     steps:
@@ -71,22 +70,21 @@ jobs:
         uses: microsoft/setup-msbuild@v2
       - name: 编译
         run: msbuild -t:Build '-p:Configuration=Release;platform=x86' -m:4
-      - name: 复制文件到 Release 文件夹
-        run: cp -R ./MusicPlayer2/language/ ./Release/
-      - name: 上传文件
-        uses: actions/upload-artifact@v4
-        with:
-          name: MusicPlayer2.x86
-          path: |
-            ./Release/*.exe
-            ./Release/*.dll
-            ./Release/language/
-      - name: 打包其他文件
+      - name: 组装完整绿色版 (x86)
         run: |
-          cd Release
-          7z a -mx9 './../MusicPlayer2.x86.other.7z' '-x!*.exe' '-x!*.dll' './*'
-      - name: 上传其他文件
+          $baseZip = "upstream_x86.zip"
+          Invoke-WebRequest "https://github.com/zhongyang219/MusicPlayer2/releases/download/V2.78/MusicPlayer2_V2.78_x86.zip" -OutFile $baseZip
+          Expand-Archive -Path $baseZip -DestinationPath "./portable_raw_x86" -Force
+          $exeFile = Get-ChildItem -Path "./portable_raw_x86" -Filter "MusicPlayer2.exe" -Recurse | Select-Object -First 1
+          $pkgDir = $exeFile.Directory.FullName
+          Copy-Item -Path "./Release/*.exe" -Destination $pkgDir -Force
+          Copy-Item -Path "./Release/*.dll" -Destination $pkgDir -Force
+          $langDir = Join-Path $pkgDir "language"
+          New-Item -ItemType Directory -Force -Path $langDir | Out-Null
+          Copy-Item -Path "./MusicPlayer2/language/*" -Destination $langDir -Recurse -Force
+          Move-Item -Path $pkgDir -Destination "./MusicPlayer2_x86_portable"
+      - name: 上传完整绿色版 (x86)
         uses: actions/upload-artifact@v4
         with:
-          name: MusicPlayer2.x86.other
-          path: ./MusicPlayer2.x86.other.7z
+          name: MusicPlayer2_x86_portable
+          path: ./MusicPlayer2_x86_portable/
