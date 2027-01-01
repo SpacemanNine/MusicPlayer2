@@ -232,7 +232,7 @@ UINT CPlayer::IniPlaylistThreadFunc(LPVOID lpParam)
         CAudioCommon::GetAudioInfo(play_list, update_cnt, exit_flag, pInfo->process_percent, pInfo->refresh_mode);
         // 将媒体库内信息更新到播放列表
         CSongDataManager::GetInstance().LoadSongsInfo(play_list);
-        if (pInfo->playlist_mode && !GetInstance().m_playlist_path.empty()
+        if (GetInstance().m_playlist_mode == PM_PLAYLIST && !GetInstance().m_playlist_path.empty()
             && !COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(GetInstance().m_playlist_path))
         {
             if (!cur_song.file_path.empty())

@@ -11,6 +11,7 @@
 #include "PlaylistPropertiesDlg.h"
 #include "CRecentList.h"
 #include "OnlinePlaylistSync.h"
+#include "OnlineTrackManager.h"
 
 // CSelectPlaylist 对话框
 
@@ -86,6 +87,11 @@ void CSelectPlaylistDlg::ShowSongList()
         playlist_file.MoveToSongList(m_cur_song_list);
 
         CSongDataManager::GetInstance().LoadSongsInfo(m_cur_song_list);  // 从媒体库加载歌曲属性
+        if (!COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(list_item.path))
+        {
+            COnlineTrackManager::GetInstance().UpgradeBoundLocalSongsInList(m_cur_song_list, nullptr);
+        }
+        COnlineTrackManager::GetInstance().EnrichPlaylistSongs(m_cur_song_list);
         int index{}, totla_time{};
         for (const SongInfo& song : m_cur_song_list)
         {

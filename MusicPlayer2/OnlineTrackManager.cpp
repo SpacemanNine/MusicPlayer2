@@ -506,16 +506,25 @@ std::wstring COnlineTrackManager::ResolveFilePath(const std::wstring& path) cons
 
 std::wstring COnlineTrackManager::NormalizeLocalPathForCompare(const std::wstring& path)
 {
-    std::wstring out = path;
-    for (wchar_t& ch : out)
+    std::wstring raw = path;
+    while (!raw.empty() && (raw.back() == L' ' || raw.back() == L'\t'))
+        raw.pop_back();
+    std::wstring out;
+    out.reserve(raw.size());
+    bool is_unc = raw.size() >= 2 && (raw[0] == L'\\' || raw[0] == L'/') && (raw[1] == L'\\' || raw[1] == L'/');
+    for (size_t i = 0; i < raw.size(); ++i)
     {
+        wchar_t ch = raw[i];
         if (ch == L'/')
             ch = L'\\';
         else
             ch = static_cast<wchar_t>(towlower(ch));
+
+        // 合并路径中多余的连续反斜杠（保留 UNC 路径开头的双反斜杠）
+        if (ch == L'\\' && !out.empty() && out.back() == L'\\' && !(is_unc && out.size() == 1))
+            continue;
+        out.push_back(ch);
     }
-    while (!out.empty() && (out.back() == L' ' || out.back() == L'\t'))
-        out.pop_back();
     return out;
 }
 
@@ -616,16 +625,14 @@ int COnlineTrackManager::DeduplicateBoundLocalSongs(std::vector<SongInfo>& songs
         filtered.push_back(std::move(songs[i]));
     }
 
-    if (removed > 0)
+    // 无论 removed 是否大于 0，都必须把已 move 到 filtered 的元素写回 songs，避免原向量残留 moved-from 空对象
+    songs = std::move(filtered);
+    if (removed > 0 && cur_index != nullptr)
     {
-        songs = std::move(filtered);
-        if (cur_index != nullptr)
-        {
-            if (redirected_old_cur >= 0 && redirected_old_cur < static_cast<int>(old_to_new.size()) && old_to_new[redirected_old_cur] >= 0)
-                *cur_index = old_to_new[redirected_old_cur];
-            else if (*cur_index >= static_cast<int>(songs.size()))
-                *cur_index = songs.empty() ? 0 : static_cast<int>(songs.size()) - 1;
-        }
+        if (redirected_old_cur >= 0 && redirected_old_cur < static_cast<int>(old_to_new.size()) && old_to_new[redirected_old_cur] >= 0)
+            *cur_index = old_to_new[redirected_old_cur];
+        else if (*cur_index >= static_cast<int>(songs.size()))
+            *cur_index = songs.empty() ? 0 : static_cast<int>(songs.size()) - 1;
     }
     return removed;
 }
@@ -791,16 +798,14 @@ int COnlineTrackManager::UpgradeBoundLocalSongsInList(std::vector<SongInfo>& son
         result.push_back(std::move(songs[i]));
     }
 
-    if (changed > 0)
+    // 无论 changed 是否大于 0，都必须把已 move 到 result 的元素写回 songs，避免原向量残留 moved-from 空对象
+    songs = std::move(result);
+    if (changed > 0 && cur_index != nullptr)
     {
-        songs = std::move(result);
-        if (cur_index != nullptr)
-        {
-            if (redirected_old_cur >= 0 && redirected_old_cur < static_cast<int>(old_to_new.size()) && old_to_new[redirected_old_cur] >= 0)
-                *cur_index = old_to_new[redirected_old_cur];
-            else if (*cur_index >= static_cast<int>(songs.size()))
-                *cur_index = songs.empty() ? 0 : static_cast<int>(songs.size()) - 1;
-        }
+        if (redirected_old_cur >= 0 && redirected_old_cur < static_cast<int>(old_to_new.size()) && old_to_new[redirected_old_cur] >= 0)
+            *cur_index = old_to_new[redirected_old_cur];
+        else if (*cur_index >= static_cast<int>(songs.size()))
+            *cur_index = songs.empty() ? 0 : static_cast<int>(songs.size()) - 1;
     }
     return changed;
 }

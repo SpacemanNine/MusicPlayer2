@@ -7,6 +7,7 @@
 #include "CRecentList.h"
 #include "MediaLibHelper.h"
 #include "Player.h"
+#include "OnlineTrackManager.h"
 #include "UIElement/FolderExploreTree.h"
 
 CUiMediaLibItemMgr CUiMediaLibItemMgr::m_instance;
@@ -192,6 +193,8 @@ void CUiMyFavouriteItemMgr::UpdateMyFavourite()
     playlist_file.LoadFromFile(list_item.path);
     playlist_file.MoveToSongList(m_may_favourite_song_list);
     CSongDataManager::GetInstance().LoadSongsInfo(m_may_favourite_song_list);  // 从媒体库加载歌曲属性
+    COnlineTrackManager::GetInstance().UpgradeBoundLocalSongsInList(m_may_favourite_song_list, nullptr);
+    COnlineTrackManager::GetInstance().EnrichPlaylistSongs(m_may_favourite_song_list);
 
     m_loading = false;
     m_inited = true;
@@ -255,7 +258,12 @@ SongInfo CUISongListMgr::GetSongInfo(int index) const
     if (!m_loading)
     {
         if (index >= 0 && index < GetSongCount())
-            return CSongDataManager::GetInstance().GetSongInfo(m_all_tracks_list[index].song_key);
+        {
+            const SongKey& key = m_all_tracks_list[index].song_key;
+            if (COnlineTrackManager::IsOnlinePlaceholderUri(key.path))
+                return COnlineTrackManager::GetInstance().MakePlaceholderSongForUri(key.path);
+            return CSongDataManager::GetInstance().GetSongInfo(key);
+        }
     }
     static SongInfo empty_song;
     return empty_song;

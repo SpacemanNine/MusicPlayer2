@@ -5,6 +5,8 @@
 #include "AudioCommon.h"
 #include "Playlist.h"
 #include "SongDataManager.h"
+#include "OnlineTrackManager.h"
+#include "OnlinePlaylistSync.h"
 
 //////////////////////////////////////////////////////////////////
 UiElement::TrackList::TrackList()
@@ -51,8 +53,14 @@ void UiElement::TrackList::SetListItem(const ListItem& list_item)
         //获取曲目信息
         for (auto& cur_song : song_list)
         {
-            cur_song = CSongDataManager::GetInstance().GetSongInfo3(cur_song);
+            if (!COnlineTrackManager::IsOnlinePlaceholderUri(cur_song.file_path))
+                cur_song = CSongDataManager::GetInstance().GetSongInfo3(cur_song);
         }
+        if (!COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(list_item.path))
+        {
+            COnlineTrackManager::GetInstance().UpgradeBoundLocalSongsInList(song_list, nullptr);
+        }
+        COnlineTrackManager::GetInstance().EnrichPlaylistSongs(song_list);
     }
     m_ui_song_list->Update(song_list);
     scroll_offset = 0;
