@@ -265,8 +265,10 @@ void UiElement::Playlist::OnHoverButtonClicked(int btn_index, int row)
 
 int UiElement::Playlist::GetUnHoverIconCount(int row)
 {
-    //鼠标未指向的列，如果曲目在“我喜欢的音乐”中，则显示红心图标
+    //鼠标未指向的列，显示云端标识图标、“我喜欢的音乐”红心图标及多版本图标
     int icon_count{};
+    if (IsOnlinePlaceholder(row))
+        icon_count++;
     if (CPlayer::GetInstance().IsFavourite(row))
         icon_count++;
     if (HasMultiVersion(row))
@@ -276,6 +278,10 @@ int UiElement::Playlist::GetUnHoverIconCount(int row)
 
 IconMgr::IconType UiElement::Playlist::GetUnHoverIcon(int index, int row)
 {
+    if (index == OnlineIconIndex(row, false))
+    {
+        return IconMgr::IT_Online;
+    }
     if (index == FavouriteBtnIndex(row, false))
     {
         if (CPlayer::GetInstance().IsFavourite(row))
@@ -322,6 +328,16 @@ bool UiElement::Playlist::HasMultiVersion(int row) const
     return false;
 }
 
+bool UiElement::Playlist::IsOnlinePlaceholder(int row) const
+{
+    if (row >= 0 && row < CPlayer::GetInstance().GetSafeSongNum())
+    {
+        const SongInfo& song_info = CPlayer::GetInstance().GetSafePlaylistItem(row);
+        return COnlineTrackManager::IsOnlinePlaceholderUri(song_info.file_path);
+    }
+    return false;
+}
+
 int UiElement::Playlist::PlayBtnIndex(int row, bool hover) const
 {
     if (hover)
@@ -340,6 +356,15 @@ int UiElement::Playlist::AddBtnIndex(int row, bool hover) const
     return -1;
 }
 
+int UiElement::Playlist::OnlineIconIndex(int row, bool hover) const
+{
+    if (!hover && IsOnlinePlaceholder(row))
+    {
+        return 0;
+    }
+    return -1;
+}
+
 int UiElement::Playlist::FavouriteBtnIndex(int row, bool hover) const
 {
     if (hover)
@@ -349,7 +374,7 @@ int UiElement::Playlist::FavouriteBtnIndex(int row, bool hover) const
     else
     {
         if (CPlayer::GetInstance().IsFavourite(row))
-            return 0;
+            return IsOnlinePlaceholder(row) ? 1 : 0;
     }
     return -1;
 }
@@ -364,10 +389,12 @@ int UiElement::Playlist::SongVersionBtnIndex(int row, bool hover) const
         }
         else
         {
+            int idx = 0;
+            if (IsOnlinePlaceholder(row))
+                idx++;
             if (CPlayer::GetInstance().IsFavourite(row))
-                return 1;
-            else
-                return 0;
+                idx++;
+            return idx;
         }
     }
     return -1;

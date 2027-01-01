@@ -59,16 +59,18 @@ namespace UiElement
 
     private:
         bool HasMultiVersion(int row) const;
+        bool IsOnlinePlaceholder(int row) const;
 
         //获取按钮的索引
         /*
           按钮排列：
                     |   无多个版本         |  有多个版本
           鼠标指向   |  播放，添加，我喜欢   |  播放，添加，我喜欢，多个版本
-          鼠标不指向 |  我喜欢            |  我喜欢，多个版本
+          鼠标不指向 |  [云端]，[我喜欢]    |  [云端]，[我喜欢]，多个版本
         */
         int PlayBtnIndex(int row, bool hover) const;
         int AddBtnIndex(int row, bool hover) const;
+        int OnlineIconIndex(int row, bool hover) const;
         int FavouriteBtnIndex(int row, bool hover) const;
         int SongVersionBtnIndex(int row, bool hover) const;
 

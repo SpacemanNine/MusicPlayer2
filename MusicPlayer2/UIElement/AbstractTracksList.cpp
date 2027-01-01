@@ -2,6 +2,7 @@
 #include "TracksList.h"
 #include "MusicPlayerCmdHelper.h"
 #include "Player.h"
+#include "OnlineTrackManager.h"
 
 std::wstring UiElement::AbstractTracksList::GetItemText(int row, int col)
 {
@@ -70,6 +71,16 @@ bool UiElement::AbstractTracksList::IsHighlightRow(int row)
         const auto& current_song = CPlayer::GetInstance().GetSafeCurrentSongInfo();
         if (!song_key.path.empty() && !current_song.IsEmpty())
             return (std::equal_to<SongKey>()(SongKey(current_song), song_key));
+    }
+    return false;
+}
+
+bool UiElement::AbstractTracksList::IsRowDisabled(int row)
+{
+    CUISongListMgr* ui_song_list_mgr = GetSongListData();
+    if (ui_song_list_mgr != nullptr && row >= 0 && row < ui_song_list_mgr->GetSongCount())
+    {
+        return COnlineTrackManager::GetInstance().IsUnboundPlaceholder(ui_song_list_mgr->GetItem(row).song_key.path);
     }
     return false;
 }
@@ -174,18 +185,30 @@ void UiElement::AbstractTracksList::OnHoverButtonClicked(int btn_index, int row)
 
 int UiElement::AbstractTracksList::GetUnHoverIconCount(int row)
 {
-    //鼠标未指向的列，如果曲目在“我喜欢的音乐”中，则显示红心图标
-    if (GetSongListData()->GetItem(row).is_favourite)
-        return 1;
-    else
-        return 0;
+    int count = 0;
+    CUISongListMgr* mgr = GetSongListData();
+    if (mgr != nullptr && row >= 0 && row < mgr->GetSongCount())
+    {
+        const auto& item = mgr->GetItem(row);
+        if (COnlineTrackManager::IsOnlinePlaceholderUri(item.song_key.path))
+            count++;
+        if (item.is_favourite)
+            count++;
+    }
+    return count;
 }
 
 IconMgr::IconType UiElement::AbstractTracksList::GetUnHoverIcon(int index, int row)
 {
-    if (index == 0)
+    CUISongListMgr* mgr = GetSongListData();
+    if (mgr != nullptr && row >= 0 && row < mgr->GetSongCount())
     {
-        return IconMgr::IT_Favorite_Off;
+        const auto& item = mgr->GetItem(row);
+        bool is_online = COnlineTrackManager::IsOnlinePlaceholderUri(item.song_key.path);
+        if (is_online && index == 0)
+            return IconMgr::IT_Online;
+        if (item.is_favourite && index == (is_online ? 1 : 0))
+            return IconMgr::IT_Favorite_Off;
     }
     return IconMgr::IT_NO_ICON;
 }

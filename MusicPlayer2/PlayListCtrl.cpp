@@ -282,12 +282,17 @@ void CPlayListCtrl::OnNMCustomdraw(NMHDR *pNMHDR, LRESULT *pResult)
     LPNMLVCUSTOMDRAW lplvdr = reinterpret_cast<LPNMLVCUSTOMDRAW>(pNMHDR);
     NMCUSTOMDRAW& nmcd = lplvdr->nmcd;
     static bool this_item_select = false;
+    static bool this_item_is_online = false;
+    static bool this_item_dark_bg = false;
+    static COLORREF this_item_bk = 0;
     switch (lplvdr->nmcd.dwDrawStage)	//判断状态
     {
     case CDDS_PREPAINT:
         *pResult = CDRF_NOTIFYITEMDRAW;
         break;
     case CDDS_ITEMPREPAINT:			//如果为画ITEM之前就要进行颜色的改变
+        this_item_is_online = false;
+        this_item_dark_bg = false;
         if (IsWindowEnabled())
         {
             this_item_select = false;
@@ -318,6 +323,7 @@ void CPlayListCtrl::OnNMCustomdraw(NMHDR *pNMHDR, LRESULT *pResult)
                 if (GetItemState(nmcd.dwItemSpec, LVIS_SELECTED) == LVIS_SELECTED && nmcd.dwItemSpec == highlight_item)
                 {
                     this_item_select = true;
+                    this_item_dark_bg = true;
                     //SetItemState(nmcd.dwItemSpec, 0, LVIS_SELECTED);
                     lplvdr->clrText = m_theme_color.light3;
                     lplvdr->clrTextBk = m_theme_color.dark1;
@@ -350,18 +356,25 @@ void CPlayListCtrl::OnNMCustomdraw(NMHDR *pNMHDR, LRESULT *pResult)
                     lplvdr->clrTextBk = CColorConvert::m_gray_color.light4;
                 }
 
-                // 未绑定本地文件的在线占位曲目置灰显示
+                // 在线云端曲目：记录图标状态；未绑定本地文件的占位曲目置灰显示
                 int actual_index = -1;
                 if (!is_filtered)
                     actual_index = static_cast<int>(nmcd.dwItemSpec);
                 else if (nmcd.dwItemSpec < m_filtered_indices.size())
                     actual_index = m_filtered_indices[nmcd.dwItemSpec];
-                if (actual_index >= 0 && actual_index < static_cast<int>(m_all_song_info.size())
-                    && COnlineTrackManager::GetInstance().IsUnboundPlaceholder(m_all_song_info[actual_index].file_path))
+                if (actual_index >= 0 && actual_index < static_cast<int>(m_all_song_info.size()))
                 {
-                    lplvdr->clrText = GRAY(145);
+                    const wstring& fp = m_all_song_info[actual_index].file_path;
+                    if (COnlineTrackManager::IsOnlinePlaceholderUri(fp))
+                    {
+                        this_item_is_online = true;
+                        if (COnlineTrackManager::GetInstance().IsUnboundPlaceholder(fp))
+                            lplvdr->clrText = GRAY(145);
+                    }
                 }
             }
+
+            this_item_bk = lplvdr->clrTextBk;
 
             //用背景色填充单元格，以去掉每行前面的空白
             CRect rect = nmcd.rc;
@@ -385,10 +398,36 @@ void CPlayListCtrl::OnNMCustomdraw(NMHDR *pNMHDR, LRESULT *pResult)
         {
             lplvdr->clrText = GRAY(140);
             lplvdr->clrTextBk = GRAY(240);
+            this_item_bk = lplvdr->clrTextBk;
         }
         *pResult = CDRF_NOTIFYPOSTPAINT;
         break;
     case CDDS_ITEMPOSTPAINT:
+        if (this_item_is_online)
+        {
+            CRect rc_sub;
+            if (GetSubItemRect(static_cast<int>(nmcd.dwItemSpec), 1, LVIR_BOUNDS, rc_sub))
+            {
+                const int icon_size = theApp.DPI(16);
+                const int pad_right = theApp.DPI(4);
+                if (rc_sub.Width() > icon_size + theApp.DPI(24))
+                {
+                    CRect rc_bg = rc_sub;
+                    rc_bg.left = rc_sub.right - icon_size - pad_right * 2;
+                    CDC* pDC = CDC::FromHandle(nmcd.hdc);
+                    pDC->FillSolidRect(rc_bg, this_item_bk);
+
+                    int icon_x = rc_sub.right - icon_size - pad_right;
+                    int icon_y = rc_sub.top + (rc_sub.Height() - icon_size) / 2;
+                    HICON hIcon = theApp.m_icon_mgr.GetHICON(
+                        IconMgr::IT_Online,
+                        this_item_dark_bg ? IconMgr::IS_OutlinedLight : IconMgr::IS_OutlinedDark,
+                        IconMgr::IconSize::IS_DPI_16);
+                    if (hIcon != nullptr)
+                        ::DrawIconEx(nmcd.hdc, icon_x, icon_y, hIcon, icon_size, icon_size, 0, nullptr, DI_NORMAL);
+                }
+            }
+        }
         if (this_item_select)
             SetItemState(nmcd.dwItemSpec, 0xFF, LVIS_SELECTED);
         //*pResult = CDRF_DODEFAULT;
