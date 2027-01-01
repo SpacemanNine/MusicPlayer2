@@ -48,9 +48,9 @@ COnlinePlaceholderActionDlg::~COnlinePlaceholderActionDlg()
 }
 
 BEGIN_MESSAGE_MAP(COnlinePlaceholderActionDlg, CDialog)
-    ON_BN_CLICKED(IDC_BTN_BIND_LOCAL, &COnlinePlaceholderActionDlg::OnBtnBindLocal)
-    ON_BN_CLICKED(IDC_BTN_OPEN_WEB, &COnlinePlaceholderActionDlg::OnBtnOpenWeb)
-    ON_BN_CLICKED(IDC_BTN_OPEN_CLIENT, &COnlinePlaceholderActionDlg::OnBtnOpenClient)
+    ON_BN_CLICKED(IDC_ONLINE_ACT_BIND_LOCAL, &COnlinePlaceholderActionDlg::OnBtnBindLocal)
+    ON_BN_CLICKED(IDC_ONLINE_ACT_OPEN_WEB, &COnlinePlaceholderActionDlg::OnBtnOpenWeb)
+    ON_BN_CLICKED(IDC_ONLINE_ACT_OPEN_CLIENT, &COnlinePlaceholderActionDlg::OnBtnOpenClient)
 END_MESSAGE_MAP()
 
 BOOL COnlinePlaceholderActionDlg::OnInitDialog()
@@ -89,7 +89,7 @@ BOOL COnlinePlaceholderActionDlg::OnInitDialog()
         + COnlineTrackManager::GetPlatformDisplayName(platform) + L" (" + original_id + L")";
 
     m_info_static.Create(info.c_str(), WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX,
-        CRect(margin, margin, dlg_w - margin, margin + info_h), this, IDC_STATIC_INFO);
+        CRect(margin, margin, dlg_w - margin, margin + info_h), this, IDC_ONLINE_ACT_INFO);
     m_info_static.SetFont(&m_font);
 
     std::wstring jump_url = COnlineTrackManager::GetInstance().GetJumpUrl(m_song.file_path);
@@ -107,18 +107,18 @@ BOOL COnlinePlaceholderActionDlg::OnInitDialog()
     std::wstring txt_cancel = theApp.m_str_table.LoadText(L"TXT_CLOSE");
 
     m_btn_bind.Create(txt_bind.c_str(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
-        CRect(cur_x, btn_y, cur_x + w_bind, btn_y + btn_h), this, IDC_BTN_BIND_LOCAL);
+        CRect(cur_x, btn_y, cur_x + w_bind, btn_y + btn_h), this, IDC_ONLINE_ACT_BIND_LOCAL);
     m_btn_bind.SetFont(&m_font);
     cur_x += w_bind + btn_gap;
 
     m_btn_web.Create(txt_web.c_str(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-        CRect(cur_x, btn_y, cur_x + w_web, btn_y + btn_h), this, IDC_BTN_OPEN_WEB);
+        CRect(cur_x, btn_y, cur_x + w_web, btn_y + btn_h), this, IDC_ONLINE_ACT_OPEN_WEB);
     m_btn_web.SetFont(&m_font);
     m_btn_web.EnableWindow(!web_url.empty());
     cur_x += w_web + btn_gap;
 
     m_btn_client.Create(txt_client.c_str(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-        CRect(cur_x, btn_y, cur_x + w_client, btn_y + btn_h), this, IDC_BTN_OPEN_CLIENT);
+        CRect(cur_x, btn_y, cur_x + w_client, btn_y + btn_h), this, IDC_ONLINE_ACT_OPEN_CLIENT);
     m_btn_client.SetFont(&m_font);
     m_btn_client.EnableWindow(!jump_url.empty());
     cur_x += w_client + btn_gap;

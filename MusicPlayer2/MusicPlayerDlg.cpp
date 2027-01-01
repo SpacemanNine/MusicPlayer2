@@ -1,4 +1,4 @@
-
+﻿
 // MusicPlayerDlg.cpp : 实现文件
 //
 
@@ -4672,10 +4672,10 @@ void CMusicPlayerDlg::OnOnlineAutoMatch()
     }
 }
 
-static void ShowOnlineFilterStatsTip(CMusicPlayerDlg* pDlg, OnlinePlaylistFilterMode mode)
+void CMusicPlayerDlg::ApplyOnlineFilterMode(int mode)
 {
-    COnlineTrackManager::GetInstance().SetFilterMode(mode);
-    pDlg->ShowPlayList();
+    COnlineTrackManager::GetInstance().SetFilterMode(static_cast<OnlinePlaylistFilterMode>(mode));
+    ShowPlayList();
 
     int total = CPlayer::GetInstance().GetSongNum();
     int unbound = 0;
@@ -4686,7 +4686,7 @@ static void ShowOnlineFilterStatsTip(CMusicPlayerDlg* pDlg, OnlinePlaylistFilter
     }
     int playable = (std::max)(0, total - unbound);
 
-    CPlayerUIBase* ui = pDlg->GetCurrentUi();
+    CPlayerUIBase* ui = GetCurrentUi();
     if (ui != nullptr)
     {
         std::wstring tip = theApp.m_str_table.LoadTextFormat(L"MSG_ONLINE_FILTER_STATS", { total, playable, unbound });
@@ -4696,17 +4696,17 @@ static void ShowOnlineFilterStatsTip(CMusicPlayerDlg* pDlg, OnlinePlaylistFilter
 
 void CMusicPlayerDlg::OnOnlineFilterAll()
 {
-    ShowOnlineFilterStatsTip(this, OnlinePlaylistFilterMode::ALL);
+    ApplyOnlineFilterMode(static_cast<int>(OnlinePlaylistFilterMode::ALL));
 }
 
 void CMusicPlayerDlg::OnOnlineFilterPlayable()
 {
-    ShowOnlineFilterStatsTip(this, OnlinePlaylistFilterMode::PLAYABLE_ONLY);
+    ApplyOnlineFilterMode(static_cast<int>(OnlinePlaylistFilterMode::PLAYABLE_ONLY));
 }
 
 void CMusicPlayerDlg::OnOnlineFilterUnbound()
 {
-    ShowOnlineFilterStatsTip(this, OnlinePlaylistFilterMode::UNBOUND_ONLY);
+    ApplyOnlineFilterMode(static_cast<int>(OnlinePlaylistFilterMode::UNBOUND_ONLY));
 }
 
 UINT CMusicPlayerDlg::ViewOnlineThreadFunc(LPVOID lpParam)

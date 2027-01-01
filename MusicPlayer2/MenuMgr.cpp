@@ -1,4 +1,4 @@
-#include "stdafx.h"
+﻿#include "stdafx.h"
 #include "MusicPlayer2.h"
 #include "MenuMgr.h"
 #include "WinVersionHelper.h"

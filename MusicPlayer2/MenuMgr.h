@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "IconMgr.h"
 
 class MenuMgr

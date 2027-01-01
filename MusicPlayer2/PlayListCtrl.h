@@ -1,4 +1,4 @@
-//播放列表专用的控件类，从CListCtrlEx派生，用于实现设置CListCtrl控件文字颜色
+﻿//播放列表专用的控件类，从CListCtrlEx派生，用于实现设置CListCtrl控件文字颜色
 //以及鼠标提示信息
 #pragma once
 #include "AudioCommon.h"

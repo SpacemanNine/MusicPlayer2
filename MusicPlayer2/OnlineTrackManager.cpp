@@ -1,4 +1,4 @@
-#include "stdafx.h"
+﻿#include "stdafx.h"
 #include "OnlineTrackManager.h"
 #include "Common.h"
 #include "SongDataManager.h"

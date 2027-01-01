@@ -1,4 +1,4 @@
-#include "stdafx.h"
+﻿#include "stdafx.h"
 #include "PlaylistElement.h"
 #include "Player.h"
 #include "SongInfoHelper.h"

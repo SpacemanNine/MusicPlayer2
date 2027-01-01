@@ -1,4 +1,4 @@
-#include "stdafx.h"
+﻿#include "stdafx.h"
 #include "AudioCommon.h"
 #include "CueFile.h"
 #include "MusicPlayer2.h"

@@ -21,10 +21,10 @@ public:
 protected:
     enum ControlId
     {
-        IDC_STATIC_INFO = 2001,
-        IDC_BTN_BIND_LOCAL = 2002,
-        IDC_BTN_OPEN_WEB = 2003,
-        IDC_BTN_OPEN_CLIENT = 2004
+        IDC_ONLINE_ACT_INFO = 2001,
+        IDC_ONLINE_ACT_BIND_LOCAL = 2002,
+        IDC_ONLINE_ACT_OPEN_WEB = 2003,
+        IDC_ONLINE_ACT_OPEN_CLIENT = 2004
     };
 
     virtual BOOL OnInitDialog() override;

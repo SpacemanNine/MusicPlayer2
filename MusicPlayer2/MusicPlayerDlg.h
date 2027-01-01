@@ -1,4 +1,4 @@
-
+﻿
 // MusicPlayerDlg.h : 头文件
 //
 
@@ -408,6 +408,7 @@ public:
     afx_msg void OnOnlineFilterAll();
     afx_msg void OnOnlineFilterPlayable();
     afx_msg void OnOnlineFilterUnbound();
+    void ApplyOnlineFilterMode(int mode);
 protected:
     afx_msg LRESULT OnPlaylistIniStart(WPARAM wParam, LPARAM lParam);
 public:
