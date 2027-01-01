@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "UIElement/AbstractListElement.h"
 namespace UiElement
 {
@@ -31,6 +31,7 @@ namespace UiElement
         virtual int GetColumnWidth(int col, int total_width) override;
         virtual std::wstring GetEmptyString() override;
         virtual bool IsHighlightRow(int row) override;
+        virtual bool IsRowDisabled(int row) override;
         virtual int GetColumnScrollTextWhenSelected() override;
         virtual bool ShowTooltip() override;
         virtual std::wstring GetToolTipText(int row) override;

@@ -1,0 +1,93 @@
+﻿#pragma once
+#include "SongInfo.h"
+#include <atomic>
+#include <cstdint>
+#include <shared_mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+struct OnlineTrackMeta
+{
+    std::wstring platform;       // e.g. L"netease"
+    std::wstring original_id;    // e.g. L"2052434382"
+    std::wstring encrypted_id;   // e.g. L"A8DC6A86C67D231739D1FF8768DEDA78"
+    std::wstring title;
+    std::wstring artist;
+    std::wstring album;
+    int duration_ms{};
+    std::wstring cover_url;
+    std::wstring jump_url;       // e.g. L"orpheus://song/2052434382"
+    std::wstring web_url;        // e.g. L"https://music.163.com/#/song?id=2052434382"
+    bool visible{ true };
+};
+
+struct OnlineTrackBinding
+{
+    std::wstring local_path;
+    int cue_track{};
+    std::string bind_type{ "manual" };  // "auto" or "manual"
+    std::int64_t updated_at{};
+};
+
+class COnlineTrackManager
+{
+public:
+    static COnlineTrackManager& GetInstance();
+
+    void Load(const std::wstring& file_path);
+    void Save(const std::wstring& file_path);
+    void SaveIfModified();
+    bool IsModified() const;
+
+    // 虚拟 URI 识别与解析（严格区分于 CCommon::IsURL 的流媒体地址）
+    static bool IsOnlinePlaceholderUri(const std::wstring& path);
+    static bool ParseOnlineUri(const std::wstring& uri, std::wstring& platform, std::wstring& original_id);
+    static std::wstring MakeOnlineUri(const std::wstring& platform, const std::wstring& original_id);
+    static std::wstring GetDefaultWebUrl(const std::wstring& uri);
+    static std::wstring GetDefaultJumpUrl(const std::wstring& uri);
+    static std::wstring GetPlatformDisplayName(const std::wstring& platform);
+
+    // 全局共享绑定管理
+    bool HasBinding(const std::wstring& uri) const;
+    bool GetBinding(const std::wstring& uri, OnlineTrackBinding& out) const;
+    bool IsPlayablePlaceholder(const std::wstring& uri) const;
+    bool IsUnboundPlaceholder(const std::wstring& uri) const;
+    bool IsSongPlayable(const SongInfo& song) const;
+
+    void SetBinding(const std::wstring& uri, const std::wstring& local_path, int cue_track = 0, const std::string& bind_type = "manual");
+    bool RemoveBinding(const std::wstring& uri);
+
+    // 在线元数据缓存管理
+    void SetOnlineMeta(const std::wstring& uri, const OnlineTrackMeta& meta);
+    bool GetOnlineMeta(const std::wstring& uri, OnlineTrackMeta& out) const;
+    std::wstring GetWebUrl(const std::wstring& uri) const;
+    std::wstring GetJumpUrl(const std::wstring& uri) const;
+
+    std::unordered_map<std::wstring, OnlineTrackBinding> GetAllBindings() const;
+
+    // 模型 1 透明代理：将占位曲目解析为绑定的真实本地曲目
+    bool ResolveLocalSong(const SongInfo& song, SongInfo& resolved_out) const;
+    SongInfo ResolveForPlayback(const SongInfo& song) const;
+    std::wstring ResolveFilePath(const std::wstring& path) const;
+
+    // 用在线元数据和本地绑定信息补全播放列表项（保持 file_path 为虚拟 URI 不变）
+    void EnrichSongInfo(SongInfo& song) const;
+    void EnrichPlaylistSongs(std::vector<SongInfo>& songs) const;
+
+    // 外部打开辅助
+    void OpenInBrowser(const std::wstring& uri) const;
+    void OpenInClientApp(const std::wstring& uri) const;
+
+private:
+    COnlineTrackManager() = default;
+
+    static std::wstring NormalizePlatform(const std::wstring& platform);
+    static std::int64_t GetCurrentTimestamp();
+
+    std::wstring m_file_path;
+    std::unordered_map<std::wstring, OnlineTrackBinding> m_bindings;
+    std::unordered_map<std::wstring, OnlineTrackMeta> m_online_meta;
+    std::atomic<bool> m_modified{ false };
+    mutable std::shared_mutex m_mutex;
+};

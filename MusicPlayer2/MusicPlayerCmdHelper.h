@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "ListItem.h"
 #include "FormatConvertDlg.h"
 
@@ -125,6 +125,7 @@ public:
     void OnPlayAllTrack();
 
     void OnPlayTrack(int track);
+    bool BindOnlineTrackWithFileDialog(int track, bool play_after_bind = false);
 
     bool OnAddRemoveFromFavourite(int track);
     bool OnAddRemoveFromFavourite(const SongInfo& song);

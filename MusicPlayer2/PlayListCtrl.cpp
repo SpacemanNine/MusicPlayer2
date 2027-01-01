@@ -1,4 +1,4 @@
-﻿// ListCtrlEx.cpp : 实现文件
+// ListCtrlEx.cpp : 实现文件
 //
 
 #include "stdafx.h"
@@ -6,6 +6,7 @@
 #include "Player.h"
 #include "PlayListCtrl.h"
 #include "SongInfoHelper.h"
+#include "OnlineTrackManager.h"
 
 // CPlayListCtrl
 
@@ -318,6 +319,18 @@ void CPlayListCtrl::OnNMCustomdraw(NMHDR *pNMHDR, LRESULT *pResult)
                 {
                     lplvdr->clrText = CColorConvert::m_gray_color.dark3;
                     lplvdr->clrTextBk = CColorConvert::m_gray_color.light4;
+                }
+
+                // 未绑定本地文件的在线占位曲目置灰显示
+                int actual_index = -1;
+                if (!m_searched)
+                    actual_index = static_cast<int>(nmcd.dwItemSpec);
+                else if (nmcd.dwItemSpec < m_search_result.size())
+                    actual_index = m_search_result[nmcd.dwItemSpec];
+                if (actual_index >= 0 && actual_index < static_cast<int>(m_all_song_info.size())
+                    && COnlineTrackManager::GetInstance().IsUnboundPlaceholder(m_all_song_info[actual_index].file_path))
+                {
+                    lplvdr->clrText = GRAY(145);
                 }
             }
 

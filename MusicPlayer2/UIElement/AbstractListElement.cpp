@@ -1,4 +1,4 @@
-﻿#include "stdafx.h"
+#include "stdafx.h"
 #include "AbstractListElement.h"
 #include "UIWindowCmdHelper.h"
 #include "SearchBox.h"
@@ -240,10 +240,11 @@ void UiElement::AbstractListElement::DrawScrollArea()
                     if (!draw_mini_spectrum || j > 0)//如果第1列绘制了迷你频谱，则不再绘制文本
                     {
                         DrawAreaGuard guard(&ui->GetDrawer(), clip_rect & rect_text);
+                        COLORREF text_color = IsRowDisabled(i) ? ui->GetUIColors().color_text_disabled : ui->GetUIColors().color_text;
                         if (!IsMultipleSelected() && i == GetItemSelected() && j == GetColumnScrollTextWhenSelected())
-                            ui->GetDrawer().DrawScrollText(rect_text, display_name.c_str(), ui->GetUIColors().color_text, ui->GetScrollTextPixel(), false, selected_item_scroll_info, false, true);
+                            ui->GetDrawer().DrawScrollText(rect_text, display_name.c_str(), text_color, ui->GetScrollTextPixel(), false, selected_item_scroll_info, false, true);
                         else
-                            ui->GetDrawer().DrawWindowText(rect_text, display_name.c_str(), ui->GetUIColors().color_text, Alignment::LEFT, true);
+                            ui->GetDrawer().DrawWindowText(rect_text, display_name.c_str(), text_color, Alignment::LEFT, true);
                     }
                     col_x = rect_cell.right;
                 }

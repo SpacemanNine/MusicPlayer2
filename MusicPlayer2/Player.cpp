@@ -1,4 +1,4 @@
-﻿#include "stdafx.h"
+#include "stdafx.h"
 #include "Player.h"
 #include "MusicPlayer2.h"
 #include "COSUPlayerHelper.h"
@@ -14,6 +14,7 @@
 #include "CRecentList.h"
 #include "MediaLibHelper.h"
 #include "SongMultiVersion.h"
+#include "OnlineTrackManager.h"
 
 CPlayer CPlayer::m_instance;
 
@@ -230,6 +231,7 @@ UINT CPlayer::IniPlaylistThreadFunc(LPVOID lpParam)
         CAudioCommon::GetAudioInfo(play_list, update_cnt, exit_flag, pInfo->process_percent, pInfo->refresh_mode);
         // 将媒体库内信息更新到播放列表
         CSongDataManager::GetInstance().LoadSongsInfo(play_list);
+        COnlineTrackManager::GetInstance().EnrichPlaylistSongs(play_list);
     }
 
     bool find_succeed{ cur_song.file_path.empty() };    // 为true说明不必继续查找cur_song
@@ -356,6 +358,20 @@ void CPlayer::IniPlaylistComplate()
             else
                 m_current_position.fromInt(0);  // m_index失效时同时清除进度（这样略有不足，理论上只要m_index指向的歌曲改变就应当清除进度，不过这需要PathInfo和PlaylistInfo改track为SongInfo(SongKey)）
         }
+        // 如果初始选中的曲目是未绑定本地文件的在线占位曲目，自动定位到首个可播曲目
+        if (m_index >= 0 && m_index < GetSongNum()
+            && COnlineTrackManager::GetInstance().IsUnboundPlaceholder(m_playlist[m_index].file_path))
+        {
+            for (int i = 0; i < GetSongNum(); ++i)
+            {
+                if (COnlineTrackManager::GetInstance().IsSongPlayable(m_playlist[i]))
+                {
+                    m_index = i;
+                    m_current_position.fromInt(0);
+                    break;
+                }
+            }
+        }
         MusicControl(Command::OPEN);
         MusicControl(Command::SEEK);
         // 这行判断描述如下：m_current_song_tmp被找到时以m_current_song_playing_tmp为准，覆盖其他设置
@@ -407,8 +423,10 @@ void CPlayer::IniPlaylistComplate()
 
 void CPlayer::SearchLyrics(bool refresh)
 {
-    //检索正在播放的音频文件的歌词
-    const SongInfo& cur_song = GetCurrentSongInfo();
+    //检索正在播放的音频文件的歌词（占位曲目透传至绑定的本地曲目）
+    SongInfo cur_song = COnlineTrackManager::GetInstance().ResolveForPlayback(GetCurrentSongInfo());
+    if (COnlineTrackManager::IsOnlinePlaceholderUri(cur_song.file_path))
+        return;
     SongInfo cur_song_info{ CSongDataManager::GetInstance().GetSongInfo3(cur_song) };
     if (cur_song_info.lyric_file == NO_LYRIC_STR && !refresh)   // 歌曲标记为没有歌词且不要求强制刷新时返回
         return;
@@ -471,9 +489,13 @@ void CPlayer::IniLyrics(const wstring& lyric_path)
 {
     m_Lyrics = CLyrics{ lyric_path };
     GetCurrentSongInfo2().lyric_file = lyric_path;
-    SongInfo song_info{ CSongDataManager::GetInstance().GetSongInfo3(GetCurrentSongInfo()) };
-    song_info.lyric_file = lyric_path;
-    CSongDataManager::GetInstance().AddItem(song_info);
+    SongInfo resolved_song = COnlineTrackManager::GetInstance().ResolveForPlayback(GetCurrentSongInfo());
+    if (!COnlineTrackManager::IsOnlinePlaceholderUri(resolved_song.file_path))
+    {
+        SongInfo song_info{ CSongDataManager::GetInstance().GetSongInfo3(resolved_song) };
+        song_info.lyric_file = lyric_path;
+        CSongDataManager::GetInstance().AddItem(song_info);
+    }
 }
 
 
@@ -503,8 +525,10 @@ void CPlayer::MusicControl(Command command, int volume_step)
         m_error_code = 0;
         m_error_state = ES_NO_ERROR;
         SongInfo& cur_song = GetCurrentSongInfo2(); // 获取m_playlist[m_index]的引用，m_index无效时取得m_no_use
-        m_is_osu = COSUPlayerHelper::IsOsuFile(cur_song.file_path);
-        m_pCore->Open(cur_song.file_path.c_str());
+        SongInfo resolved_song = COnlineTrackManager::GetInstance().ResolveForPlayback(cur_song);
+        wstring open_path = resolved_song.file_path;
+        m_is_osu = COSUPlayerHelper::IsOsuFile(open_path);
+        m_pCore->Open(open_path.c_str());
         GetPlayerCoreError(L"Open");
         if (m_pCore->GetCoreType() == PT_BASS && GetBassHandle() == 0)
             m_error_state = ES_FILE_CANNOT_BE_OPEN;
@@ -513,10 +537,10 @@ void CPlayer::MusicControl(Command command, int volume_step)
         m_current_file_type = m_pCore->GetAudioType();  // 根据通道信息获取当前音频文件的类型
         if (m_current_file_type.empty())                // 如果获取不到音频文件的类型，则将其文件扩展名作为文件类型
         {
-            CFilePathHelper file_path{ cur_song.file_path };
+            CFilePathHelper file_path{ open_path };
             m_current_file_type = file_path.GetFileExtension(true);
         }
-        if (!cur_song.file_path.empty())
+        if (!open_path.empty())
         {
             //打开时获取专辑封面
             SearchAlbumCover();
@@ -524,8 +548,8 @@ void CPlayer::MusicControl(Command command, int volume_step)
             SearchLyrics();
             IniLyrics();
         }
-        if (cur_song.is_cue)
-            m_song_length = cur_song.length();
+        if (resolved_song.is_cue)
+            m_song_length = resolved_song.length();
         else
             m_song_length = m_pCore->GetSongLength();
         cur_song.bitrate = m_pCore->GetBitrate();
@@ -748,6 +772,20 @@ bool CPlayer::PlayTrack(int song_track, bool auto_next)
         if (!CPlayer::GetInstance().GetPlayStatusMutex().try_lock_for(std::chrono::milliseconds(1000))) return false;
     }
 
+    const int requested_track = song_track;
+    auto is_track_unbound = [this](int idx) -> bool {
+        return idx >= 0 && idx < GetSongNum()
+            && COnlineTrackManager::GetInstance().IsUnboundPlaceholder(m_playlist[idx].file_path);
+    };
+
+    // 直接请求播放一个未绑定本地文件的占位曲目时，不中断当前播放
+    if (requested_track >= 0 && is_track_unbound(requested_track))
+    {
+        if (!auto_next)
+            CPlayer::GetInstance().GetPlayStatusMutex().unlock();
+        return false;
+    }
+
     if (song_track >= 0) {
         m_next_tracks.clear();     //手动播放时复位下一首列表
     }
@@ -896,12 +934,104 @@ bool CPlayer::PlayTrack(int song_track, bool auto_next)
         break;
     }
 
+    // 切歌时自动跳过未绑定本地文件的在线占位曲目
+    if (!stop && (requested_track == NEXT || requested_track == PREVIOUS) && GetSongNum() > 0)
+    {
+        int total = GetSongNum();
+        int step = (requested_track == PREVIOUS) ? -1 : 1;
+
+        if (m_repeat_mode == RM_PLAY_SHUFFLE && !m_shuffle_list.empty())
+        {
+            int attempts = 0;
+            while (attempts < static_cast<int>(m_shuffle_list.size()) && is_track_unbound(song_track))
+            {
+                m_shuffle_index = (requested_track == PREVIOUS) ? GetPrevShuffleIdx() : GetNextShuffleIdx();
+                song_track = m_shuffle_list[m_shuffle_index];
+                ++attempts;
+            }
+            if (is_track_unbound(song_track))
+                stop = true;
+        }
+        else if (m_repeat_mode == RM_PLAY_RANDOM && requested_track == NEXT && is_track_unbound(song_track))
+        {
+            std::vector<int> playable_indices;
+            playable_indices.reserve(total);
+            for (int i = 0; i < total; ++i)
+            {
+                if (!is_track_unbound(i))
+                    playable_indices.push_back(i);
+            }
+            if (playable_indices.empty())
+            {
+                stop = true;
+            }
+            else
+            {
+                song_track = playable_indices[CCommon::Random(0, static_cast<int>(playable_indices.size()))];
+                if (!m_random_list.empty())
+                    m_random_list.back() = song_track;
+            }
+        }
+        else if (m_repeat_mode == RM_PLAY_ORDER)
+        {
+            while (song_track >= 0 && song_track < total && is_track_unbound(song_track))
+            {
+                song_track += step;
+            }
+            if (song_track < 0 || song_track >= total)
+            {
+                if (auto_next)
+                {
+                    stop = true;
+                }
+                else
+                {
+                    // 手动切歌越界时，回绕到首/尾可播放曲目
+                    int found = -1;
+                    for (int k = 0; k < total; ++k)
+                    {
+                        int idx = (step > 0) ? k : (total - 1 - k);
+                        if (!is_track_unbound(idx))
+                        {
+                            found = idx;
+                            break;
+                        }
+                    }
+                    if (found >= 0)
+                        song_track = found;
+                    else
+                        stop = true;
+                }
+            }
+        }
+        else
+        {
+            // 列表循环、手动切歌的循环场景等
+            int attempts = 0;
+            while (attempts < total && (song_track < 0 || song_track >= total || is_track_unbound(song_track)))
+            {
+                if (song_track < 0)
+                    song_track = total - 1;
+                else if (song_track >= total)
+                    song_track = 0;
+                else
+                    song_track = (song_track + step + total) % total;
+                ++attempts;
+            }
+            if (song_track < 0 || song_track >= total || is_track_unbound(song_track))
+                stop = true;
+        }
+    }
+
     if (song_track < 0 || song_track >= GetSongNum())
     {
         song_track = 0;
         if (auto_next)
             stop = true;
     }
+    if (!stop && is_track_unbound(song_track))
+        stop = true;
+
     if (stop)
         MusicControl(Command::STOP);
     else
@@ -910,7 +1040,7 @@ bool CPlayer::PlayTrack(int song_track, bool auto_next)
         MusicControl(Command::CLOSE);
         m_index = song_track;
         MusicControl(Command::OPEN);
-        if (GetCurrentSongInfo().is_cue)
+        if (COnlineTrackManager::GetInstance().ResolveForPlayback(GetCurrentSongInfo()).is_cue)
             SeekTo(0);
         MusicControl(Command::PLAY);
         GetPlayerCoreCurrentPosition();
@@ -1586,9 +1716,19 @@ void CPlayer::ExplorePath(int track) const
     {
         CString str;
         if (track < 0)      //track小于0，打开资源管理器后选中当前播放的文件
-            str.Format(_T("/select,\"%s\""), GetCurrentFilePath().c_str());
+        {
+            wstring target = GetCurrentFilePath();
+            if (COnlineTrackManager::IsOnlinePlaceholderUri(target))
+                return;
+            str.Format(_T("/select,\"%s\""), target.c_str());
+        }
         else if (track < GetSongNum())      //track为播放列表中的一个序号，打开资源管理器后选中指定的文件
-            str.Format(_T("/select,\"%s\""), m_playlist[track].file_path.c_str());
+        {
+            wstring target = COnlineTrackManager::GetInstance().ResolveFilePath(m_playlist[track].file_path);
+            if (COnlineTrackManager::IsOnlinePlaceholderUri(target))
+                return;
+            str.Format(_T("/select,\"%s\""), target.c_str());
+        }
         else                                //track超过播放列表中文件的数量，打开资源管理器后不选中任何文件
             str = m_path.c_str();
         ShellExecute(NULL, _T("open"), _T("explorer"), str, NULL, SW_SHOWNORMAL);
@@ -1668,10 +1808,7 @@ wstring CPlayer::GetCurrentFilePath() const
 {
     if (m_index >= 0 && m_index < GetSongNum())
     {
-        //if (m_playlist[m_index].file_path.empty())
-        //    return m_path + m_playlist[m_index].file_name;
-        //else
-        return m_playlist[m_index].file_path;
+        return COnlineTrackManager::GetInstance().ResolveFilePath(m_playlist[m_index].file_path);
     }
     else
         return wstring();
@@ -1684,8 +1821,10 @@ wstring CPlayer::GetDisplayName() const
         return song.artist + L" - " + song.title;
     if (IsOsuFile() && !song.comment.empty())
         return song.comment;
-    if (CCommon::IsURL(song.file_path))
+    if (CCommon::IsURL(song.file_path) || COnlineTrackManager::IsOnlinePlaceholderUri(song.file_path))
     {
+        if (!song.IsArtistEmpty() && !song.IsTitleEmpty())
+            return song.artist + L" - " + song.title;
         if (!song.title.empty())
             return song.title;
         else
@@ -1870,6 +2009,8 @@ int CPlayer::RemoveInvalidSongs()
     int removed = 0;
     for (int i = 0; i < GetSongNum(); i++)
     {
+        if (COnlineTrackManager::IsOnlinePlaceholderUri(m_playlist[i].file_path))
+            continue;
         if (!CCommon::FileExist(m_playlist[i].file_path) || m_playlist[i].length().isZero())
         {
             m_playlist.erase(m_playlist.begin() + i);
@@ -2054,9 +2195,13 @@ void CPlayer::ClearLyric()
 {
     m_Lyrics = CLyrics{};
     GetCurrentSongInfo2().lyric_file.clear();
-    SongInfo song_info{ CSongDataManager::GetInstance().GetSongInfo3(GetCurrentSongInfo()) };
-    song_info.lyric_file.clear();
-    CSongDataManager::GetInstance().AddItem(song_info);
+    SongInfo resolved = COnlineTrackManager::GetInstance().ResolveForPlayback(GetCurrentSongInfo());
+    if (!COnlineTrackManager::IsOnlinePlaceholderUri(resolved.file_path))
+    {
+        SongInfo song_info{ CSongDataManager::GetInstance().GetSongInfo3(resolved) };
+        song_info.lyric_file.clear();
+        CSongDataManager::GetInstance().AddItem(song_info);
+    }
 }
 
 wstring CPlayer::GetTimeString() const
@@ -2198,9 +2343,13 @@ void CPlayer::AddListenTime(int sec)
     if (m_index >= 0 && m_index < GetSongNum())
     {
         m_playlist[m_index].listen_time += sec; // m_playlist的信息不会保存到媒体库，此处仅为排序维护
-        SongInfo song_info{ CSongDataManager::GetInstance().GetSongInfo3(m_playlist[m_index]) };
-        song_info.listen_time += sec;
-        CSongDataManager::GetInstance().AddItem(song_info);
+        SongInfo resolved = COnlineTrackManager::GetInstance().ResolveForPlayback(m_playlist[m_index]);
+        if (!COnlineTrackManager::IsOnlinePlaceholderUri(resolved.file_path))
+        {
+            SongInfo song_info{ CSongDataManager::GetInstance().GetSongInfo3(resolved) };
+            song_info.listen_time += sec;
+            CSongDataManager::GetInstance().AddItem(song_info);
+        }
     }
     if (m_enable_lastfm) {
         int speed = static_cast<int>(m_speed * 1000);
@@ -2442,12 +2591,13 @@ void CPlayer::SearchAlbumCover()
     //if (last_file_path != GetCurrentFilePath())       //防止同一个文件多次获取专辑封面
     //{
     m_album_cover.Destroy();
-    SongInfo song_info{ CSongDataManager::GetInstance().GetSongInfo3(GetCurrentSongInfo()) };
+    SongInfo resolved_song = COnlineTrackManager::GetInstance().ResolveForPlayback(GetCurrentSongInfo());
+    SongInfo song_info{ CSongDataManager::GetInstance().GetSongInfo3(resolved_song) };
     bool always_use_external_album_cover{ song_info.AlwaysUseExternalAlbumCover() };
-    if ((!theApp.m_app_setting_data.use_out_image || theApp.m_app_setting_data.use_inner_image_first) && !IsOsuFile() && !always_use_external_album_cover)
+    if ((!theApp.m_app_setting_data.use_out_image || theApp.m_app_setting_data.use_inner_image_first) && !IsOsuFile() && !always_use_external_album_cover && !COnlineTrackManager::IsOnlinePlaceholderUri(resolved_song.file_path))
     {
         //从文件获取专辑封面
-        CAudioTag audio_tag(GetCurrentSongInfo2(), GetBassHandle());
+        CAudioTag audio_tag(resolved_song, GetBassHandle());
         m_album_cover_path = audio_tag.GetAlbumCover(m_album_cover_type);
         if (!m_album_cover_path.empty())
         {
@@ -2570,7 +2720,10 @@ void CPlayer::InitShuffleList(int first_song)
 void CPlayer::SearchOutAlbumCover()
 {
     CMusicPlayerCmdHelper helper;
-    m_album_cover_path = helper.SearchAlbumCover(GetCurrentSongInfo());
+    SongInfo resolved_song = COnlineTrackManager::GetInstance().ResolveForPlayback(GetCurrentSongInfo());
+    if (COnlineTrackManager::IsOnlinePlaceholderUri(resolved_song.file_path))
+        return;
+    m_album_cover_path = helper.SearchAlbumCover(resolved_song);
     if (!m_album_cover.IsNull())
         m_album_cover.Destroy();
     m_album_cover.Load(m_album_cover_path.c_str());

@@ -1,8 +1,9 @@
-﻿#include "stdafx.h"
+#include "stdafx.h"
 #include "Playlist.h"
 #include "Common.h"
 #include "FilePathHelper.h"
 #include "SongDataManager.h"
+#include "OnlineTrackManager.h"
 #include "TinyXml2Helper.h"
 
 const vector<wstring> CPlaylistFile::m_surpported_playlist{ PLAYLIST_EXTENSION_2, L"m3u", L"m3u8", L"wpl", L"ttpl"};
@@ -79,13 +80,16 @@ void CPlaylistFile::SavePlaylistToFile(const vector<SongInfo>& song_list, const 
         {
             if (item.file_path.empty()) continue;   // 不保存没有音频路径的项目
             stream << CCommon::UnicodeToStr(item.file_path, CodeType::UTF8_NO_BOM);
-            if (item.is_cue || CCommon::IsURL(item.file_path))
+            bool is_online_placeholder = COnlineTrackManager::IsOnlinePlaceholderUri(item.file_path);
+            if (item.is_cue || CCommon::IsURL(item.file_path) || is_online_placeholder)
             {
                 // 出于向后兼容考虑必要这行代码，当song_list来自LoadFromFile加载的不记录cue_file_path的播放列表时item需要从媒体库加载cue_file_path
-                SongInfo song = CSongDataManager::GetInstance().GetSongInfo3(item); // 从媒体库载入数据，媒体库不存在的话会原样返回item
+                SongInfo song = is_online_placeholder ? item : CSongDataManager::GetInstance().GetSongInfo3(item);
                 //如果从媒体库中查询到的曲目的标签信息是空的，则使用原始的标签信息
                 if (song.IsTagEmpty())
                     song.CopyAudioTag(item);
+                if (is_online_placeholder)
+                    COnlineTrackManager::GetInstance().EnrichSongInfo(song);
                 CString buff;
                 buff.Format(L"|%d|%d|%d|%s|%s|%s|%d|%d|%s|%s|%s|%s", song.is_cue, song.start_pos.toInt(), song.end_pos.toInt(),
                     DeleteInvalidCh(song.title).c_str(), DeleteInvalidCh(song.artist).c_str(), DeleteInvalidCh(song.album).c_str(),
@@ -213,10 +217,11 @@ void CPlaylistFile::ParsePlaylistFile(const std::wstring& file_contents)
             size_t index = current_line.find(L'|');
             item.file_path = current_line.substr(0, index);
 
-            //是否为URL
+            //是否为URL或在线占位URI
             bool is_url = CCommon::IsURL(item.file_path);
+            bool is_online = COnlineTrackManager::IsOnlinePlaceholderUri(item.file_path);
             //如果是相对路径，则转换成绝对路径
-            if (!is_url)
+            if (!is_url && !is_online)
                 item.file_path = CCommon::RelativePathToAbsolutePath(item.file_path, CFilePathHelper(m_path).GetDir());
 
             if (index < current_line.size() - 1)
@@ -249,7 +254,7 @@ void CPlaylistFile::ParsePlaylistFile(const std::wstring& file_contents)
                 if (result.size() >= 13)
                     item.cue_file_path = result[12];
             }
-            if (is_url || CCommon::IsPath(item.file_path)) // 绝对路径的语法检查
+            if (is_url || is_online || CCommon::IsPath(item.file_path)) // 绝对路径的语法检查
             {
                 m_playlist.push_back(item);
             }
@@ -284,11 +289,12 @@ void CPlaylistFile::ParseM3uFile(const std::wstring& file_contents)
             item.title = track_name;
 
             bool is_url = CCommon::IsURL(item.file_path);
+            bool is_online = COnlineTrackManager::IsOnlinePlaceholderUri(item.file_path);
             //如果是相对路径，则转换成绝对路径
-            if (!is_url)
+            if (!is_url && !is_online)
                 item.file_path = CCommon::RelativePathToAbsolutePath(item.file_path, CFilePathHelper(m_path).GetDir());
             //绝对路径的语法检查
-            if (is_url || CCommon::IsPath(item.file_path))
+            if (is_url || is_online || CCommon::IsPath(item.file_path))
                 m_playlist.push_back(item);
 
             track_name.clear();

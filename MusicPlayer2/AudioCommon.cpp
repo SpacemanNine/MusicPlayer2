@@ -1,8 +1,9 @@
-﻿#include "stdafx.h"
+#include "stdafx.h"
 #include "AudioCommon.h"
 #include "CueFile.h"
 #include "MusicPlayer2.h"
 #include "SongDataManager.h"
+#include "OnlineTrackManager.h"
 #include "taglib/id3v1genres.h"
 #include "SongInfoHelper.h"
 #include "Lyric.h"
@@ -544,7 +545,7 @@ void CAudioCommon::GetAudioInfo(vector<SongInfo>& files, int& update_cnt, bool& 
         if (refresh_mode == MR_MIN_REQUIRED && !need_get_info)
             continue;
         unsigned __int64 modified_time{};
-        if (CCommon::IsURL(song_info.file_path))
+        if (CCommon::IsURL(song_info.file_path) || COnlineTrackManager::IsOnlinePlaceholderUri(song_info.file_path))
             continue;
         if (!CCommon::GetFileLastModified(song_info.file_path, modified_time))  // 跳过当前不存在的文件
             continue;

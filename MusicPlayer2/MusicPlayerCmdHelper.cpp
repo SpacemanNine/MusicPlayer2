@@ -1,4 +1,4 @@
-﻿#include "stdafx.h"
+#include "stdafx.h"
 #include "MusicPlayerCmdHelper.h"
 #include "InternetCommon.h"
 #include "Player.h"
@@ -17,6 +17,8 @@
 #include "SongInfoHelper.h"
 #include "CRecentList.h"
 #include "SongMultiVersion.h"
+#include "OnlineTrackManager.h"
+#include "OnlinePlaceholderActionDlg.h"
 
 CMusicPlayerCmdHelper::CMusicPlayerCmdHelper(CWnd* pOwner)
     : m_pOwner(pOwner)
@@ -29,6 +31,12 @@ CMusicPlayerCmdHelper::~CMusicPlayerCmdHelper()
 
 void CMusicPlayerCmdHelper::VeiwOnline(SongInfo& song)
 {
+    if (COnlineTrackManager::IsOnlinePlaceholderUri(song.file_path))
+    {
+        COnlineTrackManager::GetInstance().OpenInBrowser(song.file_path);
+        return;
+    }
+
     //查找歌曲并获取最佳匹配项的歌曲ID
     std::wstring song_id;
     CSongDataManager::GetInstance().GetSongID(song, song_id);  // 从媒体库读取id
@@ -1268,11 +1276,70 @@ void CMusicPlayerCmdHelper::OnPlayAllTrack()
 
 void CMusicPlayerCmdHelper::OnPlayTrack(int track)
 {
+    if (track >= 0 && track < CPlayer::GetInstance().GetSongNum())
+    {
+        const SongInfo& song = CPlayer::GetInstance().GetPlayList()[track];
+        if (COnlineTrackManager::GetInstance().IsUnboundPlaceholder(song.file_path))
+        {
+            COnlinePlaceholderActionDlg dlg(song, GetOwner());
+            if (dlg.DoModal() == IDOK)
+            {
+                switch (dlg.GetActionResult())
+                {
+                case COnlinePlaceholderActionDlg::ACT_BIND_LOCAL:
+                    BindOnlineTrackWithFileDialog(track, true);
+                    break;
+                case COnlinePlaceholderActionDlg::ACT_OPEN_WEB:
+                    COnlineTrackManager::GetInstance().OpenInBrowser(song.file_path);
+                    break;
+                case COnlinePlaceholderActionDlg::ACT_OPEN_CLIENT:
+                    COnlineTrackManager::GetInstance().OpenInClientApp(song.file_path);
+                    break;
+                default:
+                    break;
+                }
+            }
+            return;
+        }
+    }
+
     if (!CPlayer::GetInstance().PlayTrack(track))
     {
         const wstring& info = theApp.m_str_table.LoadText(L"MSG_WAIT_AND_RETRY");
         GetOwner()->MessageBox(info.c_str(), NULL, MB_ICONINFORMATION | MB_OK);
     }
+}
+
+bool CMusicPlayerCmdHelper::BindOnlineTrackWithFileDialog(int track, bool play_after_bind)
+{
+    if (track < 0 || track >= CPlayer::GetInstance().GetSongNum())
+        return false;
+
+    SongInfo& song = CPlayer::GetInstance().GetPlayList()[track];
+    if (!COnlineTrackManager::IsOnlinePlaceholderUri(song.file_path))
+        return false;
+
+    wstring filter = FilterHelper::GetAudioFileFilter();
+    CFileDialog fileDlg(TRUE, NULL, NULL, OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST, filter.c_str(), GetOwner());
+    if (fileDlg.DoModal() != IDOK)
+        return false;
+
+    wstring local_path = fileDlg.GetPathName().GetString();
+    if (local_path.empty() || !CCommon::FileExist(local_path))
+        return false;
+
+    COnlineTrackManager::GetInstance().SetBinding(song.file_path, local_path, 0, "manual");
+    COnlineTrackManager::GetInstance().EnrichSongInfo(song);
+
+    CMusicPlayerDlg* pDlg = CMusicPlayerDlg::GetInstance();
+    if (pDlg != nullptr)
+        pDlg->ShowPlayList();
+
+    if (play_after_bind)
+    {
+        CPlayer::GetInstance().PlayTrack(track);
+    }
+    return true;
 }
 
 

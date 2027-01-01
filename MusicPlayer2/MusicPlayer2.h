@@ -1,4 +1,4 @@
-﻿
+
 // MusicPlayer2.h : PROJECT_NAME 应用程序的主头文件
 //
 
@@ -45,6 +45,8 @@ public:
     //wstring m_temp_path;		//临时文件夹的路径
     wstring m_lastfm_path;      ///存储Last.fm数据的路径
     wstring m_ui_data_path;     //用户自定义界面数据的路径
+    wstring m_online_bindings_path;     //在线占位曲目全局绑定数据的路径
+    wstring m_online_sync_config_path;  //在线歌单同步配置的路径
 
     vector<DeviceInfo> m_output_devices;	//播放设备的信息
 

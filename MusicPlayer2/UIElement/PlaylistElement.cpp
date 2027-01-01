@@ -1,10 +1,11 @@
-﻿#include "stdafx.h"
+#include "stdafx.h"
 #include "PlaylistElement.h"
 #include "Player.h"
 #include "SongInfoHelper.h"
 #include "MusicPlayerDlg.h"
 #include "MusicPlayerCmdHelper.h"
 #include "SongMultiVersion.h"
+#include "OnlineTrackManager.h"
 
 std::wstring UiElement::Playlist::GetItemText(int row, int col)
 {
@@ -80,6 +81,16 @@ bool UiElement::Playlist::IsHighlightRow(int row)
         last_highlight_row = highlight_row;
     }
     return highlight_row == row;
+}
+
+bool UiElement::Playlist::IsRowDisabled(int row)
+{
+    if (row >= 0 && row < CPlayer::GetInstance().GetSafeSongNum())
+    {
+        const SongInfo& song_info = CPlayer::GetInstance().GetSafePlaylistItem(row);
+        return COnlineTrackManager::GetInstance().IsUnboundPlaceholder(song_info.file_path);
+    }
+    return false;
 }
 
 int UiElement::Playlist::GetColumnScrollTextWhenSelected()

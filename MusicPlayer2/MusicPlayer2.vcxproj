@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|Win32">
@@ -269,6 +269,8 @@
     <ClInclude Include="PlayerFormulaHelper.h" />
     <ClInclude Include="ProcessMsgHelper.h" />
     <ClInclude Include="SongMultiVersion.h" />
+    <ClInclude Include="OnlineTrackManager.h" />
+    <ClInclude Include="OnlinePlaceholderActionDlg.h" />
     <ClInclude Include="QQMusicLyricDownload.h" />
     <ClInclude Include="CRecentList.h" />
     <ClInclude Include="CUIDrawer.h" />
@@ -518,6 +520,8 @@
     <ClCompile Include="PlayerFormulaHelper.cpp" />
     <ClCompile Include="ProcessMsgHelper.cpp" />
     <ClCompile Include="SongMultiVersion.cpp" />
+    <ClCompile Include="OnlineTrackManager.cpp" />
+    <ClCompile Include="OnlinePlaceholderActionDlg.cpp" />
     <ClCompile Include="QQMusicLyricDownload.cpp" />
     <ClCompile Include="CRecentList.cpp" />
     <ClCompile Include="CUIDrawer.cpp" />

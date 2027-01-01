@@ -1,0 +1,568 @@
+﻿#include "stdafx.h"
+#include "OnlineTrackManager.h"
+#include "Common.h"
+#include "SongDataManager.h"
+#include "nlohmann/json.hpp"
+#include <chrono>
+
+using json = nlohmann::json;
+
+namespace
+{
+    std::wstring ToLowerCopy(const std::wstring& s)
+    {
+        std::wstring out = s;
+        std::transform(out.begin(), out.end(), out.begin(), [](wchar_t ch) {
+            return static_cast<wchar_t>(towlower(ch));
+        });
+        return out;
+    }
+
+    bool StartsWithNoCase(const std::wstring& text, const std::wstring& prefix)
+    {
+        if (text.size() < prefix.size())
+            return false;
+        for (size_t i = 0; i < prefix.size(); ++i)
+        {
+            if (towlower(text[i]) != towlower(prefix[i]))
+                return false;
+        }
+        return true;
+    }
+}
+
+COnlineTrackManager& COnlineTrackManager::GetInstance()
+{
+    static COnlineTrackManager instance;
+    return instance;
+}
+
+std::wstring COnlineTrackManager::NormalizePlatform(const std::wstring& platform)
+{
+    return ToLowerCopy(platform);
+}
+
+std::int64_t COnlineTrackManager::GetCurrentTimestamp()
+{
+    auto now = std::chrono::system_clock::now();
+    return std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
+}
+
+bool COnlineTrackManager::IsOnlinePlaceholderUri(const std::wstring& path)
+{
+    if (path.empty())
+        return false;
+    return StartsWithNoCase(path, L"netease://song/")
+        || StartsWithNoCase(path, L"qqmusic://song/")
+        || StartsWithNoCase(path, L"spotify://track/")
+        || StartsWithNoCase(path, L"online://");
+}
+
+bool COnlineTrackManager::ParseOnlineUri(const std::wstring& uri, std::wstring& platform, std::wstring& original_id)
+{
+    platform.clear();
+    original_id.clear();
+    if (!IsOnlinePlaceholderUri(uri))
+        return false;
+
+    size_t scheme_pos = uri.find(L"://");
+    if (scheme_pos == std::wstring::npos)
+        return false;
+
+    std::wstring scheme = NormalizePlatform(uri.substr(0, scheme_pos));
+    std::wstring rest = uri.substr(scheme_pos + 3);
+
+    if (scheme == L"online")
+    {
+        // Format: online://<platform>/song/<id> or online://<platform>/<id>
+        size_t p1 = rest.find(L'/');
+        if (p1 == std::wstring::npos)
+            return false;
+        platform = NormalizePlatform(rest.substr(0, p1));
+        std::wstring tail = rest.substr(p1 + 1);
+        size_t p2 = tail.rfind(L'/');
+        original_id = (p2 == std::wstring::npos) ? tail : tail.substr(p2 + 1);
+    }
+    else
+    {
+        // Format: netease://song/<id>, qqmusic://song/<id>, spotify://track/<id>
+        platform = scheme;
+        size_t slash = rest.rfind(L'/');
+        if (slash == std::wstring::npos || slash + 1 >= rest.size())
+            return false;
+        original_id = rest.substr(slash + 1);
+    }
+
+    return !platform.empty() && !original_id.empty();
+}
+
+std::wstring COnlineTrackManager::MakeOnlineUri(const std::wstring& platform, const std::wstring& original_id)
+{
+    std::wstring norm_platform = NormalizePlatform(platform);
+    if (norm_platform.empty() || original_id.empty())
+        return std::wstring();
+    if (norm_platform == L"spotify")
+        return L"spotify://track/" + original_id;
+    if (norm_platform == L"netease" || norm_platform == L"qqmusic")
+        return norm_platform + L"://song/" + original_id;
+    return L"online://" + norm_platform + L"/song/" + original_id;
+}
+
+std::wstring COnlineTrackManager::GetDefaultWebUrl(const std::wstring& uri)
+{
+    std::wstring platform, original_id;
+    if (!ParseOnlineUri(uri, platform, original_id))
+        return std::wstring();
+    if (platform == L"netease")
+        return L"https://music.163.com/#/song?id=" + original_id;
+    if (platform == L"qqmusic")
+        return L"https://y.qq.com/n/ryqq/songDetail/" + original_id;
+    if (platform == L"spotify")
+        return L"https://open.spotify.com/track/" + original_id;
+    return std::wstring();
+}
+
+std::wstring COnlineTrackManager::GetDefaultJumpUrl(const std::wstring& uri)
+{
+    std::wstring platform, original_id;
+    if (!ParseOnlineUri(uri, platform, original_id))
+        return std::wstring();
+    if (platform == L"netease")
+        return L"orpheus://song/" + original_id;
+    return std::wstring();
+}
+
+std::wstring COnlineTrackManager::GetPlatformDisplayName(const std::wstring& platform)
+{
+    std::wstring norm = NormalizePlatform(platform);
+    if (norm == L"netease")
+        return L"NetEase Cloud Music";
+    if (norm == L"qqmusic")
+        return L"QQ Music";
+    if (norm == L"spotify")
+        return L"Spotify";
+    return platform;
+}
+
+void COnlineTrackManager::Load(const std::wstring& file_path)
+{
+    std::unique_lock<std::shared_mutex> lock(m_mutex);
+    m_file_path = file_path;
+    m_bindings.clear();
+    m_online_meta.clear();
+    m_modified = false;
+
+    std::string content;
+    if (!CCommon::GetFileContent(file_path.c_str(), content) || content.empty())
+        return;
+
+    try
+    {
+        json root = json::parse(content);
+
+        if (root.contains("bindings") && root["bindings"].is_object())
+        {
+            for (auto it = root["bindings"].begin(); it != root["bindings"].end(); ++it)
+            {
+                if (!it.value().is_object())
+                    continue;
+                std::wstring uri = CCommon::StrToUnicode(it.key(), CodeType::UTF8);
+                OnlineTrackBinding binding;
+                binding.local_path = CCommon::StrToUnicode(it.value().value("local_path", std::string()), CodeType::UTF8);
+                binding.cue_track = it.value().value("cue_track", 0);
+                binding.bind_type = it.value().value("bind_type", std::string("manual"));
+                binding.updated_at = it.value().value("updated_at", static_cast<std::int64_t>(0));
+                if (!uri.empty() && !binding.local_path.empty())
+                {
+                    m_bindings[uri] = std::move(binding);
+                }
+            }
+        }
+
+        if (root.contains("online_meta") && root["online_meta"].is_object())
+        {
+            for (auto it = root["online_meta"].begin(); it != root["online_meta"].end(); ++it)
+            {
+                if (!it.value().is_object())
+                    continue;
+                std::wstring uri = CCommon::StrToUnicode(it.key(), CodeType::UTF8);
+                OnlineTrackMeta meta;
+                meta.platform = CCommon::StrToUnicode(it.value().value("platform", std::string()), CodeType::UTF8);
+                meta.original_id = CCommon::StrToUnicode(it.value().value("original_id", std::string()), CodeType::UTF8);
+                meta.encrypted_id = CCommon::StrToUnicode(it.value().value("encrypted_id", std::string()), CodeType::UTF8);
+                meta.title = CCommon::StrToUnicode(it.value().value("title", std::string()), CodeType::UTF8);
+                meta.artist = CCommon::StrToUnicode(it.value().value("artist", std::string()), CodeType::UTF8);
+                meta.album = CCommon::StrToUnicode(it.value().value("album", std::string()), CodeType::UTF8);
+                meta.duration_ms = it.value().value("duration_ms", 0);
+                meta.cover_url = CCommon::StrToUnicode(it.value().value("cover_url", std::string()), CodeType::UTF8);
+                meta.jump_url = CCommon::StrToUnicode(it.value().value("jump_url", std::string()), CodeType::UTF8);
+                meta.web_url = CCommon::StrToUnicode(it.value().value("web_url", std::string()), CodeType::UTF8);
+                meta.visible = it.value().value("visible", true);
+                if (!uri.empty())
+                {
+                    m_online_meta[uri] = std::move(meta);
+                }
+            }
+        }
+    }
+    catch (const std::exception&)
+    {
+        // Ignore malformed JSON to avoid crashing startup
+    }
+}
+
+void COnlineTrackManager::Save(const std::wstring& file_path)
+{
+    std::wstring target_path = file_path.empty() ? m_file_path : file_path;
+    if (target_path.empty())
+        return;
+
+    json root;
+    root["version"] = 1;
+    root["bindings"] = json::object();
+    root["online_meta"] = json::object();
+
+    {
+        std::shared_lock<std::shared_mutex> lock(m_mutex);
+        for (const auto& kv : m_bindings)
+        {
+            std::string key = CCommon::UnicodeToStr(kv.first, CodeType::UTF8_NO_BOM);
+            root["bindings"][key] = {
+                { "local_path", CCommon::UnicodeToStr(kv.second.local_path, CodeType::UTF8_NO_BOM) },
+                { "cue_track", kv.second.cue_track },
+                { "bind_type", kv.second.bind_type },
+                { "updated_at", kv.second.updated_at }
+            };
+        }
+
+        for (const auto& kv : m_online_meta)
+        {
+            std::string key = CCommon::UnicodeToStr(kv.first, CodeType::UTF8_NO_BOM);
+            root["online_meta"][key] = {
+                { "platform", CCommon::UnicodeToStr(kv.second.platform, CodeType::UTF8_NO_BOM) },
+                { "original_id", CCommon::UnicodeToStr(kv.second.original_id, CodeType::UTF8_NO_BOM) },
+                { "encrypted_id", CCommon::UnicodeToStr(kv.second.encrypted_id, CodeType::UTF8_NO_BOM) },
+                { "title", CCommon::UnicodeToStr(kv.second.title, CodeType::UTF8_NO_BOM) },
+                { "artist", CCommon::UnicodeToStr(kv.second.artist, CodeType::UTF8_NO_BOM) },
+                { "album", CCommon::UnicodeToStr(kv.second.album, CodeType::UTF8_NO_BOM) },
+                { "duration_ms", kv.second.duration_ms },
+                { "cover_url", CCommon::UnicodeToStr(kv.second.cover_url, CodeType::UTF8_NO_BOM) },
+                { "jump_url", CCommon::UnicodeToStr(kv.second.jump_url, CodeType::UTF8_NO_BOM) },
+                { "web_url", CCommon::UnicodeToStr(kv.second.web_url, CodeType::UTF8_NO_BOM) },
+                { "visible", kv.second.visible }
+            };
+        }
+    }
+
+    std::ofstream ofs(target_path, std::ios::binary | std::ios::trunc);
+    if (ofs.is_open())
+    {
+        std::string serialized = root.dump(2);
+        ofs.write(serialized.data(), static_cast<std::streamsize>(serialized.size()));
+        ofs.close();
+        m_modified = false;
+    }
+}
+
+void COnlineTrackManager::SaveIfModified()
+{
+    if (m_modified && !m_file_path.empty())
+    {
+        Save(m_file_path);
+    }
+}
+
+bool COnlineTrackManager::IsModified() const
+{
+    return m_modified;
+}
+
+bool COnlineTrackManager::HasBinding(const std::wstring& uri) const
+{
+    std::shared_lock<std::shared_mutex> lock(m_mutex);
+    auto it = m_bindings.find(uri);
+    return it != m_bindings.end() && !it->second.local_path.empty();
+}
+
+bool COnlineTrackManager::GetBinding(const std::wstring& uri, OnlineTrackBinding& out) const
+{
+    std::shared_lock<std::shared_mutex> lock(m_mutex);
+    auto it = m_bindings.find(uri);
+    if (it == m_bindings.end() || it->second.local_path.empty())
+        return false;
+    out = it->second;
+    return true;
+}
+
+bool COnlineTrackManager::IsPlayablePlaceholder(const std::wstring& uri) const
+{
+    if (!IsOnlinePlaceholderUri(uri))
+        return false;
+    OnlineTrackBinding binding;
+    if (!GetBinding(uri, binding))
+        return false;
+    return CCommon::FileExist(binding.local_path);
+}
+
+bool COnlineTrackManager::IsUnboundPlaceholder(const std::wstring& uri) const
+{
+    if (!IsOnlinePlaceholderUri(uri))
+        return false;
+    return !IsPlayablePlaceholder(uri);
+}
+
+bool COnlineTrackManager::IsSongPlayable(const SongInfo& song) const
+{
+    if (song.file_path.empty())
+        return false;
+    if (IsOnlinePlaceholderUri(song.file_path))
+        return IsPlayablePlaceholder(song.file_path);
+    return true;
+}
+
+void COnlineTrackManager::SetBinding(const std::wstring& uri, const std::wstring& local_path, int cue_track, const std::string& bind_type)
+{
+    if (!IsOnlinePlaceholderUri(uri) || local_path.empty())
+        return;
+
+    {
+        std::unique_lock<std::shared_mutex> lock(m_mutex);
+        OnlineTrackBinding binding;
+        binding.local_path = local_path;
+        binding.cue_track = cue_track;
+        binding.bind_type = bind_type;
+        binding.updated_at = GetCurrentTimestamp();
+        m_bindings[uri] = std::move(binding);
+        m_modified = true;
+    }
+
+    // 同步将网易云歌曲 ID 写入已入库的本地曲目，方便后续歌词/封面和精确重匹配
+    std::wstring platform, original_id;
+    if (ParseOnlineUri(uri, platform, original_id) && platform == L"netease")
+    {
+        SongKey local_key(local_path, cue_track);
+        if (CSongDataManager::GetInstance().IsItemExist(local_key))
+        {
+            SongInfo local_song = CSongDataManager::GetInstance().GetSongInfo(local_key);
+            unsigned __int64 nid = _wcstoui64(original_id.c_str(), nullptr, 10);
+            if (nid != 0 && local_song.song_id_netease != nid)
+            {
+                local_song.song_id_netease = nid;
+                CSongDataManager::GetInstance().AddItem(local_song);
+            }
+        }
+    }
+
+    SaveIfModified();
+}
+
+bool COnlineTrackManager::RemoveBinding(const std::wstring& uri)
+{
+    bool removed = false;
+    {
+        std::unique_lock<std::shared_mutex> lock(m_mutex);
+        auto it = m_bindings.find(uri);
+        if (it != m_bindings.end())
+        {
+            m_bindings.erase(it);
+            m_modified = true;
+            removed = true;
+        }
+    }
+    if (removed)
+        SaveIfModified();
+    return removed;
+}
+
+void COnlineTrackManager::SetOnlineMeta(const std::wstring& uri, const OnlineTrackMeta& meta)
+{
+    if (!IsOnlinePlaceholderUri(uri))
+        return;
+    std::unique_lock<std::shared_mutex> lock(m_mutex);
+    m_online_meta[uri] = meta;
+    m_modified = true;
+}
+
+bool COnlineTrackManager::GetOnlineMeta(const std::wstring& uri, OnlineTrackMeta& out) const
+{
+    std::shared_lock<std::shared_mutex> lock(m_mutex);
+    auto it = m_online_meta.find(uri);
+    if (it == m_online_meta.end())
+        return false;
+    out = it->second;
+    return true;
+}
+
+std::wstring COnlineTrackManager::GetWebUrl(const std::wstring& uri) const
+{
+    OnlineTrackMeta meta;
+    if (GetOnlineMeta(uri, meta) && !meta.web_url.empty())
+        return meta.web_url;
+    return GetDefaultWebUrl(uri);
+}
+
+std::wstring COnlineTrackManager::GetJumpUrl(const std::wstring& uri) const
+{
+    OnlineTrackMeta meta;
+    if (GetOnlineMeta(uri, meta) && !meta.jump_url.empty())
+        return meta.jump_url;
+    return GetDefaultJumpUrl(uri);
+}
+
+std::unordered_map<std::wstring, OnlineTrackBinding> COnlineTrackManager::GetAllBindings() const
+{
+    std::shared_lock<std::shared_mutex> lock(m_mutex);
+    return m_bindings;
+}
+
+bool COnlineTrackManager::ResolveLocalSong(const SongInfo& song, SongInfo& resolved_out) const
+{
+    if (!IsOnlinePlaceholderUri(song.file_path))
+    {
+        resolved_out = song;
+        return true;
+    }
+
+    OnlineTrackBinding binding;
+    if (!GetBinding(song.file_path, binding) || !CCommon::FileExist(binding.local_path))
+        return false;
+
+    SongKey local_key(binding.local_path, binding.cue_track);
+    SongInfo local_song;
+    if (CSongDataManager::GetInstance().IsItemExist(local_key))
+    {
+        local_song = CSongDataManager::GetInstance().GetSongInfo(local_key);
+    }
+    else
+    {
+        local_song.file_path = binding.local_path;
+        if (binding.cue_track > 0)
+        {
+            local_song.is_cue = true;
+            local_song.track = binding.cue_track;
+        }
+    }
+
+    // 若本地文件尚未填充标签，则用占位元数据兜底
+    if (local_song.IsTitleEmpty() && !song.IsTitleEmpty())
+        local_song.title = song.title;
+    if (local_song.IsArtistEmpty() && !song.IsArtistEmpty())
+        local_song.artist = song.artist;
+    if (local_song.IsAlbumEmpty() && !song.IsAlbumEmpty())
+        local_song.album = song.album;
+    if (local_song.length().isZero() && !song.length().isZero())
+        local_song.end_pos = song.length();
+
+    std::wstring platform, original_id;
+    if (local_song.song_id_netease == 0 && ParseOnlineUri(song.file_path, platform, original_id) && platform == L"netease")
+    {
+        local_song.song_id_netease = _wcstoui64(original_id.c_str(), nullptr, 10);
+    }
+
+    resolved_out = std::move(local_song);
+    return true;
+}
+
+SongInfo COnlineTrackManager::ResolveForPlayback(const SongInfo& song) const
+{
+    SongInfo resolved;
+    if (ResolveLocalSong(song, resolved))
+        return resolved;
+    return song;
+}
+
+std::wstring COnlineTrackManager::ResolveFilePath(const std::wstring& path) const
+{
+    if (!IsOnlinePlaceholderUri(path))
+        return path;
+    OnlineTrackBinding binding;
+    if (GetBinding(path, binding) && CCommon::FileExist(binding.local_path))
+        return binding.local_path;
+    return path;
+}
+
+void COnlineTrackManager::EnrichSongInfo(SongInfo& song) const
+{
+    if (!IsOnlinePlaceholderUri(song.file_path))
+        return;
+
+    // 保持占位条目的 SongKey 为 (uri, 0)，不覆盖 file_path 和 is_cue
+    OnlineTrackMeta meta;
+    if (GetOnlineMeta(song.file_path, meta))
+    {
+        if (song.title.empty() && !meta.title.empty())
+            song.title = meta.title;
+        if (song.artist.empty() && !meta.artist.empty())
+            song.artist = meta.artist;
+        if (song.album.empty() && !meta.album.empty())
+            song.album = meta.album;
+        if (song.length().isZero() && meta.duration_ms > 0)
+        {
+            song.start_pos.fromInt(0);
+            song.end_pos.fromInt(meta.duration_ms);
+        }
+    }
+
+    std::wstring platform, original_id;
+    if (ParseOnlineUri(song.file_path, platform, original_id) && platform == L"netease")
+    {
+        unsigned __int64 nid = _wcstoui64(original_id.c_str(), nullptr, 10);
+        if (nid != 0)
+            song.song_id_netease = nid;
+    }
+
+    // 若已绑定本地有效文件，补充音频技术信息与统计（仅内存展示，不改变虚拟 URI）
+    SongInfo local_song;
+    if (ResolveLocalSong(song, local_song))
+    {
+        song.bitrate = local_song.bitrate;
+        song.freq = local_song.freq;
+        song.bits = local_song.bits;
+        song.channels = local_song.channels;
+        song.listen_time = local_song.listen_time;
+        song.last_played_time = local_song.last_played_time;
+        song.rating = local_song.rating;
+        song.lyric_file = local_song.lyric_file;
+        if (song.length().isZero() && !local_song.length().isZero())
+        {
+            song.start_pos.fromInt(0);
+            song.end_pos = local_song.length();
+        }
+    }
+    else
+    {
+        song.bitrate = 0;
+        song.freq = 0;
+        song.bits = 0;
+        song.channels = 0;
+    }
+}
+
+void COnlineTrackManager::EnrichPlaylistSongs(std::vector<SongInfo>& songs) const
+{
+    for (auto& song : songs)
+    {
+        if (IsOnlinePlaceholderUri(song.file_path))
+        {
+            EnrichSongInfo(song);
+        }
+    }
+}
+
+void COnlineTrackManager::OpenInBrowser(const std::wstring& uri) const
+{
+    std::wstring url = GetWebUrl(uri);
+    if (!url.empty())
+    {
+        ShellExecuteW(NULL, L"open", url.c_str(), NULL, NULL, SW_SHOW);
+    }
+}
+
+void COnlineTrackManager::OpenInClientApp(const std::wstring& uri) const
+{
+    std::wstring url = GetJumpUrl(uri);
+    if (!url.empty())
+    {
+        ShellExecuteW(NULL, L"open", url.c_str(), NULL, NULL, SW_SHOW);
+    }
+}

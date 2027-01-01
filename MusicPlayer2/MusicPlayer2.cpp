@@ -1,4 +1,4 @@
-﻿
+
 // MusicPlayer2.cpp : 定义应用程序的类行为。
 //
 
@@ -12,6 +12,7 @@
 #include "UpdateHelper.h"
 #include "MusicPlayerCmdHelper.h"
 #include "SongDataManager.h"
+#include "OnlineTrackManager.h"
 #include "UiMediaLibItemMgr.h"
 #include "NeteaseLyricDownload.h"
 #include "QQMusicLyricDownload.h"
@@ -107,6 +108,8 @@ BOOL CMusicPlayerApp::InitInstance()
     m_desktop_path = CCommon::GetDesktopPath();
     m_lastfm_path = m_config_dir + L"lastfm.dat";
     m_ui_data_path = m_config_dir + L"user_ui.dat";
+    m_online_bindings_path = m_config_dir + L"online_track_bindings.json";
+    m_online_sync_config_path = m_config_dir + L"online_sync_playlists.json";
     //m_temp_path = CCommon::GetTemplatePath() + L"MusicPlayer2\\";
     m_playlist_dir = m_config_dir + L"playlist\\";
     CCommon::CreateDir(m_playlist_dir);
@@ -372,6 +375,7 @@ void CMusicPlayerApp::OnHelp()
 void CMusicPlayerApp::SaveSongData()
 {
     CSongDataManager::GetInstance().SaveSongData(m_song_data_path);
+    COnlineTrackManager::GetInstance().SaveIfModified();
 }
 
 void CMusicPlayerApp::CheckUpdate(bool message)
@@ -707,6 +711,7 @@ bool CMusicPlayerApp::IsScintillaLoaded() const
 void CMusicPlayerApp::LoadSongData()
 {
     CSongDataManager::GetInstance().LoadSongData(m_song_data_path);
+    COnlineTrackManager::GetInstance().Load(m_online_bindings_path);
 }
 
 LRESULT CMusicPlayerApp::MultiMediaKeyHookProc(int nCode, WPARAM wParam, LPARAM lParam)

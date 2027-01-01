@@ -1,8 +1,9 @@
-﻿#include "stdafx.h"
+#include "stdafx.h"
 #include "SongInfoHelper.h"
 #include "Common.h"
 #include "AudioCommon.h"
 #include "MusicPlayer2.h"
+#include "OnlineTrackManager.h"
 
 CString CSongInfoHelper::GetBitrateString(const SongInfo& song)
 {
@@ -81,9 +82,16 @@ std::wstring CSongInfoHelper::GetDisplayStr(const SongInfo& song_info, DisplayFo
     {
         display_format = DF_FILE_NAME;
     }
+    bool is_online = COnlineTrackManager::IsOnlinePlaceholderUri(song_info.file_path);
     switch (display_format)
     {
     case DF_FILE_NAME:		//显示为文件名
+        if (is_online && !song_info.IsTitleEmpty())
+        {
+            if (!song_info.IsArtistEmpty())
+                return (song_info.GetArtist() + _T(" - ") + song_info.GetTitle());
+            return song_info.GetTitle();
+        }
         return song_info.GetFileName();
     case DF_TITLE:			//显示为歌曲标题
         if (song_info.IsTitleEmpty())	//如果获取不到歌曲标题，就显示文件名
@@ -97,7 +105,7 @@ std::wstring CSongInfoHelper::GetDisplayStr(const SongInfo& song_info, DisplayFo
         }
         else
         {
-            if (CCommon::IsURL(song_info.file_path) && song_info.IsArtistEmpty())
+            if ((CCommon::IsURL(song_info.file_path) || is_online) && song_info.IsArtistEmpty())
                 return song_info.GetTitle();
             else
                 return (song_info.GetArtist() + _T(" - ") + song_info.GetTitle());
@@ -109,7 +117,7 @@ std::wstring CSongInfoHelper::GetDisplayStr(const SongInfo& song_info, DisplayFo
         }
         else
         {
-            if (CCommon::IsURL(song_info.file_path) && song_info.IsArtistEmpty())
+            if ((CCommon::IsURL(song_info.file_path) || is_online) && song_info.IsArtistEmpty())
                 return song_info.GetTitle();
             else
                 return (song_info.GetTitle() + _T(" - ") + song_info.GetArtist());
@@ -124,7 +132,22 @@ std::wstring CSongInfoHelper::GetPlaylistItemToolTip(const SongInfo& song_info, 
     std::wstring str_tip;
     if (show_title)
         str_tip += GetDisplayStr(song_info, theApp.m_media_lib_setting_data.display_format) + L"\r\n";
-    if (show_full_path)
+
+    if (COnlineTrackManager::IsOnlinePlaceholderUri(song_info.file_path))
+    {
+        OnlineTrackBinding binding;
+        if (COnlineTrackManager::GetInstance().GetBinding(song_info.file_path, binding) && CCommon::FileExist(binding.local_path))
+        {
+            str_tip += theApp.m_str_table.LoadText(L"TXT_ONLINE_STATUS_BOUND") + L"\r\n";
+            str_tip += theApp.m_str_table.LoadText(L"TXT_PATH") + L": " + binding.local_path + L"\r\n";
+        }
+        else
+        {
+            str_tip += theApp.m_str_table.LoadText(L"TXT_ONLINE_STATUS_UNBOUND") + L"\r\n";
+        }
+        str_tip += theApp.m_str_table.LoadText(L"TXT_ONLINE_SOURCE") + L": " + song_info.file_path + L"\r\n";
+    }
+    else if (show_full_path)
         str_tip += theApp.m_str_table.LoadText(L"TXT_PATH") + L": " + song_info.file_path + L"\r\n";
     else
         str_tip += theApp.m_str_table.LoadText(L"TXT_FILE_NAME") + L": " + song_info.GetFileName() + L"\r\n";

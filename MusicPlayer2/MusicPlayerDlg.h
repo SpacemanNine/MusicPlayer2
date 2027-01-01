@@ -1,4 +1,4 @@
-﻿
+
 // MusicPlayerDlg.h : 头文件
 //
 
@@ -399,6 +399,9 @@ protected:
 public:
     afx_msg void OnEqualizer();
     afx_msg void OnExploreOnline();
+    afx_msg void OnOnlineBindLocal();
+    afx_msg void OnOnlineUnbindLocal();
+    afx_msg void OnOnlineOpenClient();
 protected:
     afx_msg LRESULT OnPlaylistIniStart(WPARAM wParam, LPARAM lParam);
 public:

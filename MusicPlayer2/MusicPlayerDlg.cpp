@@ -1,4 +1,4 @@
-﻿
+
 // MusicPlayerDlg.cpp : 实现文件
 //
 
@@ -36,6 +36,7 @@
 #include "UIPanel/SettingsPanel.h"
 #include "UIDialog/UITestDialog.h"
 #include "OpenUrlDlg.h"
+#include "OnlineTrackManager.h"
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -223,6 +224,9 @@ BEGIN_MESSAGE_MAP(CMusicPlayerDlg, CMainDialogBase)
     ON_MESSAGE(WM_AFTER_SET_TRACK, &CMusicPlayerDlg::OnAfterSetTrack)
     ON_COMMAND(ID_EQUALIZER, &CMusicPlayerDlg::OnEqualizer)
     ON_COMMAND(ID_EXPLORE_ONLINE, &CMusicPlayerDlg::OnExploreOnline)
+    ON_COMMAND(ID_ONLINE_BIND_LOCAL, &CMusicPlayerDlg::OnOnlineBindLocal)
+    ON_COMMAND(ID_ONLINE_UNBIND_LOCAL, &CMusicPlayerDlg::OnOnlineUnbindLocal)
+    ON_COMMAND(ID_ONLINE_OPEN_CLIENT, &CMusicPlayerDlg::OnOnlineOpenClient)
     ON_MESSAGE(WM_PLAYLIST_INI_START, &CMusicPlayerDlg::OnPlaylistIniStart)
     ON_COMMAND(ID_BROWSE_LYRIC, &CMusicPlayerDlg::OnBrowseLyric)
     ON_COMMAND(ID_TRANSLATE_TO_SIMPLIFIED_CHINESE, &CMusicPlayerDlg::OnTranslateToSimplifiedChinese)
@@ -1566,25 +1570,52 @@ void CMusicPlayerDlg::SetMenuState(CMenu* pMenu)
     //    rating_enable = true;
     //}
 
+    bool has_bound_placeholder = false;
+    bool has_playable_file = false;
+    bool single_is_online = false;
+    bool single_has_jump_url = false;
     for (auto index : m_items_selected)
     {
         SongInfo selected_song;
         if (index >= 0 && index < CPlayer::GetInstance().GetSongNum())
             selected_song = CPlayer::GetInstance().GetPlayList()[index];
-        if (!selected_song.is_cue && !COSUPlayerHelper::IsOsuFile(selected_song.file_path))
-            can_delete = true;
-        if (!selected_song.is_cue)
-            can_copy = true;
-        if (can_copy && can_delete)
-            break;
+        bool is_online = COnlineTrackManager::IsOnlinePlaceholderUri(selected_song.file_path);
+        if (is_online)
+        {
+            if (COnlineTrackManager::GetInstance().IsPlayablePlaceholder(selected_song.file_path))
+            {
+                has_bound_placeholder = true;
+                has_playable_file = true;
+            }
+        }
+        else
+        {
+            has_playable_file = true;
+            if (!selected_song.is_cue && !COSUPlayerHelper::IsOsuFile(selected_song.file_path))
+                can_delete = true;
+            if (!selected_song.is_cue)
+                can_copy = true;
+        }
+    }
+    if (single_selected && m_item_selected >= 0 && m_item_selected < CPlayer::GetInstance().GetSongNum())
+    {
+        const auto& single_song = CPlayer::GetInstance().GetPlayList()[m_item_selected];
+        single_is_online = COnlineTrackManager::IsOnlinePlaceholderUri(single_song.file_path);
+        if (single_is_online)
+            single_has_jump_url = !COnlineTrackManager::GetInstance().GetJumpUrl(single_song.file_path).empty();
     }
     pMenu->EnableMenuItem(ID_PLAY_ITEM, MF_BYCOMMAND | (selete_valid ? MF_ENABLED : MF_GRAYED));
-    pMenu->EnableMenuItem(ID_PLAY_AS_NEXT, MF_BYCOMMAND | (selete_valid ? MF_ENABLED : MF_GRAYED));
+    pMenu->EnableMenuItem(ID_PLAY_AS_NEXT, MF_BYCOMMAND | (selete_valid && has_playable_file ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_REMOVE_FROM_PLAYLIST, MF_BYCOMMAND | (selete_valid && playlist_mode ? MF_ENABLED : MF_GRAYED));
-    pMenu->EnableMenuItem(ID_ITEM_PROPERTY, MF_BYCOMMAND | (selete_valid ? MF_ENABLED : MF_GRAYED));
+    pMenu->EnableMenuItem(ID_ITEM_PROPERTY, MF_BYCOMMAND | (selete_valid && has_playable_file ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_RENAME, MF_BYCOMMAND | (can_delete ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_DELETE_FROM_DISK, MF_BYCOMMAND | (selete_valid && can_delete && !theApp.m_media_lib_setting_data.disable_delete_from_disk ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_EXPLORE_ONLINE, MF_BYCOMMAND | (selete_valid ? MF_ENABLED : MF_GRAYED));
+    pMenu->EnableMenuItem(ID_ONLINE_OPEN_CLIENT, MF_BYCOMMAND | (single_selected && single_has_jump_url ? MF_ENABLED : MF_GRAYED));
+    pMenu->EnableMenuItem(ID_ONLINE_BIND_LOCAL, MF_BYCOMMAND | (single_selected && single_is_online ? MF_ENABLED : MF_GRAYED));
+    pMenu->EnableMenuItem(ID_ONLINE_UNBIND_LOCAL, MF_BYCOMMAND | (has_bound_placeholder ? MF_ENABLED : MF_GRAYED));
+    pMenu->EnableMenuItem(ID_FORMAT_CONVERT, MF_BYCOMMAND | (selete_valid && has_playable_file ? MF_ENABLED : MF_GRAYED));
+    pMenu->EnableMenuItem(ID_EXPLORE_TRACK, MF_BYCOMMAND | (selete_valid && has_playable_file ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_COPY_FILE_TO, MF_BYCOMMAND | (selete_valid && can_copy ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_MOVE_FILE_TO, MF_BYCOMMAND | (selete_valid && can_delete && !theApp.m_media_lib_setting_data.disable_delete_from_disk ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_PLAYLIST_VIEW_ARTIST, MF_BYCOMMAND | (single_selected ? MF_ENABLED : MF_GRAYED));
@@ -3346,11 +3377,8 @@ void CMusicPlayerDlg::OnNMDblclkPlaylistList(NMHDR* pNMHDR, LRESULT* pResult)
     }
 
     if (song_index < 0) return;
-    if (!CPlayer::GetInstance().PlayTrack(song_index))
-    {
-        const wstring& info = theApp.m_str_table.LoadText(L"MSG_WAIT_AND_RETRY");
-        MessageBox(info.c_str(), NULL, MB_ICONINFORMATION | MB_OK);
-    }
+    CMusicPlayerCmdHelper helper(this);
+    helper.OnPlayTrack(song_index);
 
     *pResult = 0;
 }
@@ -3422,28 +3450,52 @@ void CMusicPlayerDlg::OnItemProperty()
     // TODO: 在此添加命令处理程序代码
     CPropertyDlg* pDlg;
     vector<SongInfo> items_selected;
+    bool using_resolved_single = false;
     if (m_items_selected.size() > 1)        //批量编辑
     {
         for (int index : m_items_selected)
         {
             if (index >= 0 && index < CPlayer::GetInstance().GetSongNum())
-                items_selected.push_back(CPlayer::GetInstance().GetPlayList()[index]);
+            {
+                SongInfo resolved;
+                if (COnlineTrackManager::GetInstance().ResolveLocalSong(CPlayer::GetInstance().GetPlayList()[index], resolved))
+                    items_selected.push_back(resolved);
+            }
         }
+        if (items_selected.empty())
+            return;
         pDlg = new CPropertyDlg(items_selected);
     }
     else
     {
-        pDlg = new CPropertyDlg(CPlayer::GetInstance().GetPlayList(), m_item_selected, false);
+        if (m_item_selected >= 0 && m_item_selected < CPlayer::GetInstance().GetSongNum()
+            && COnlineTrackManager::IsOnlinePlaceholderUri(CPlayer::GetInstance().GetPlayList()[m_item_selected].file_path))
+        {
+            SongInfo resolved;
+            if (!COnlineTrackManager::GetInstance().ResolveLocalSong(CPlayer::GetInstance().GetPlayList()[m_item_selected], resolved))
+                return;
+            items_selected.push_back(resolved);
+            using_resolved_single = true;
+            pDlg = new CPropertyDlg(items_selected, 0, false);
+        }
+        else
+        {
+            pDlg = new CPropertyDlg(CPlayer::GetInstance().GetPlayList(), m_item_selected, false);
+        }
     }
     pDlg->DoModal();
 
-    if (m_items_selected.size() > 1 && pDlg->GetModified())        //批量修改时更新已修改的曲目信息
+    if ((m_items_selected.size() > 1 || using_resolved_single) && pDlg->GetModified())        //更新已修改的曲目信息
     {
         for (int index : m_items_selected)
         {
             if (index >= 0 && index < CPlayer::GetInstance().GetSongNum())
             {
-                CSongDataManager::GetInstance().LoadSongInfo(CPlayer::GetInstance().GetPlayList()[index]);
+                SongInfo& pl_song = CPlayer::GetInstance().GetPlayList()[index];
+                if (COnlineTrackManager::IsOnlinePlaceholderUri(pl_song.file_path))
+                    COnlineTrackManager::GetInstance().EnrichSongInfo(pl_song);
+                else
+                    CSongDataManager::GetInstance().LoadSongInfo(pl_song);
             }
         }
     }
@@ -3806,11 +3858,14 @@ void CMusicPlayerDlg::OnDeleteFromDisk()
         for (const auto& index : m_items_selected)
         {
             const auto& song = CPlayer::GetInstance().GetPlayList()[index];
-            if (!song.is_cue && !COSUPlayerHelper::IsOsuFile(song.file_path))
+            if (!song.is_cue && !COSUPlayerHelper::IsOsuFile(song.file_path) && !COnlineTrackManager::IsOnlinePlaceholderUri(song.file_path))
                 delected_files.push_back(song.file_path);
         }
         if (delected_files.empty())
+        {
+            CPlayer::GetInstance().GetPlayStatusMutex().unlock();
             return;
+        }
         rtn = CommonDialogMgr::DeleteFiles(m_hWnd, delected_files);
     }
     else
@@ -3818,8 +3873,11 @@ void CMusicPlayerDlg::OnDeleteFromDisk()
         if (m_item_selected == CPlayer::GetInstance().GetIndex())   //如果删除的文件是正在播放的文件，则删除前必须先关闭文件
             CPlayer::GetInstance().MusicControl(Command::CLOSE);
         const auto& song = CPlayer::GetInstance().GetPlayList()[m_item_selected];
-        if (song.is_cue || COSUPlayerHelper::IsOsuFile(song.file_path))
+        if (song.is_cue || COSUPlayerHelper::IsOsuFile(song.file_path) || COnlineTrackManager::IsOnlinePlaceholderUri(song.file_path))
+        {
+            CPlayer::GetInstance().GetPlayStatusMutex().unlock();
             return;
+        }
         delected_file = song.file_path;
 
         rtn = CommonDialogMgr::DeleteAFile(m_hWnd, delected_file);
@@ -4387,6 +4445,55 @@ void CMusicPlayerDlg::OnExploreOnline()
     m_pThread = AfxBeginThread(ViewOnlineThreadFunc, (void*)m_item_selected);
 }
 
+void CMusicPlayerDlg::OnOnlineBindLocal()
+{
+    CMusicPlayerCmdHelper helper(this);
+    helper.BindOnlineTrackWithFileDialog(m_item_selected, false);
+}
+
+void CMusicPlayerDlg::OnOnlineUnbindLocal()
+{
+    bool changed = false;
+    bool need_stop = false;
+    int cur_playing_idx = CPlayer::GetInstance().GetIndex();
+    for (int index : m_items_selected)
+    {
+        if (index >= 0 && index < CPlayer::GetInstance().GetSongNum())
+        {
+            SongInfo& song = CPlayer::GetInstance().GetPlayList()[index];
+            if (COnlineTrackManager::GetInstance().RemoveBinding(song.file_path))
+            {
+                COnlineTrackManager::GetInstance().EnrichSongInfo(song);
+                changed = true;
+                if (index == cur_playing_idx)
+                    need_stop = true;
+            }
+        }
+    }
+    if (need_stop)
+    {
+        CPlayer::GetInstance().MusicControl(Command::STOP);
+        CPlayer::GetInstance().MusicControl(Command::CLOSE);
+        UpdatePlayPauseButton();
+    }
+    if (changed)
+    {
+        ShowPlayList();
+    }
+}
+
+void CMusicPlayerDlg::OnOnlineOpenClient()
+{
+    if (m_item_selected >= 0 && m_item_selected < CPlayer::GetInstance().GetSongNum())
+    {
+        const SongInfo& song = CPlayer::GetInstance().GetPlayList()[m_item_selected];
+        if (COnlineTrackManager::IsOnlinePlaceholderUri(song.file_path))
+        {
+            COnlineTrackManager::GetInstance().OpenInClientApp(song.file_path);
+        }
+    }
+}
+
 UINT CMusicPlayerDlg::ViewOnlineThreadFunc(LPVOID lpParam)
 {
     CCommon::SetThreadLanguageList(theApp.m_str_table.GetLanguageTag());
@@ -4407,8 +4514,11 @@ UINT CMusicPlayerDlg::DownloadLyricAndCoverThreadFunc(LPVOID lpParam)
     //CMusicPlayerDlg* pThis = (CMusicPlayerDlg*)lpParam;
 
     bool is_osu{ CPlayer::GetInstance().IsOsuFile() };
-    // 获取媒体库项目后所有操作基于song_info_ori进行
-    SongInfo song_info_ori{ CSongDataManager::GetInstance().GetSongInfo3(CPlayer::GetInstance().GetCurrentSongInfo()) };
+    // 获取媒体库项目后所有操作基于song_info_ori进行（在线占位曲目解析至本地文件）
+    SongInfo current_resolved = COnlineTrackManager::GetInstance().ResolveForPlayback(CPlayer::GetInstance().GetCurrentSongInfo());
+    if (COnlineTrackManager::IsOnlinePlaceholderUri(current_resolved.file_path))
+        return 0;
+    SongInfo song_info_ori{ CSongDataManager::GetInstance().GetSongInfo3(current_resolved) };
     CFilePathHelper song_info_ori_path{ song_info_ori.file_path };
     if (theApp.m_general_setting_data.auto_download_only_tag_full)      //设置了“仅当歌曲信息完整进才自动下载”时，如果歌曲标题和艺术家有一个为空，则不自动下载
     {
@@ -4767,9 +4877,13 @@ afx_msg LRESULT CMusicPlayerDlg::OnMusicStreamOpened(WPARAM wParam, LPARAM lPara
     GetLocalTime(&sys_time);
     CTime cur_time(sys_time);
     auto cur_time_int = cur_time.GetTime();
-    SongInfo song_info{ CSongDataManager::GetInstance().GetSongInfo3(CPlayer::GetInstance().GetCurrentSongInfo()) };
-    song_info.last_played_time = cur_time_int;
-    CSongDataManager::GetInstance().AddItem(song_info);
+    SongInfo resolved = COnlineTrackManager::GetInstance().ResolveForPlayback(CPlayer::GetInstance().GetCurrentSongInfo());
+    if (!COnlineTrackManager::IsOnlinePlaceholderUri(resolved.file_path))
+    {
+        SongInfo song_info{ CSongDataManager::GetInstance().GetSongInfo3(resolved) };
+        song_info.last_played_time = cur_time_int;
+        CSongDataManager::GetInstance().AddItem(song_info);
+    }
 
     return 0;
 }

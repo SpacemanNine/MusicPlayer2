@@ -1,4 +1,4 @@
-﻿//{{NO_DEPENDENCIES}}
+//{{NO_DEPENDENCIES}}
 // Microsoft Visual C++ 生成的包含文件。
 // 供 MusicPlayer2.rc 使用
 //
@@ -1089,13 +1089,22 @@
 #define ID_SONGS_MULTI_VERSION_ITEM_START 33481
 #define ID_SONGS_MULTI_VERSION_ITEM_MAX 33511
 #define ID_LIST_ITEM_PREVIEW            33512
+#define ID_ONLINE_BIND_LOCAL            33513
+#define ID_ONLINE_UNBIND_LOCAL          33514
+#define ID_ONLINE_OPEN_CLIENT           33515
+#define ID_ONLINE_SYNC_MANAGE           33516
+#define ID_ONLINE_SYNC_REFRESH          33517
+#define ID_ONLINE_AUTO_MATCH            33518
+#define ID_ONLINE_FILTER_ALL            33519
+#define ID_ONLINE_FILTER_PLAYABLE       33520
+#define ID_ONLINE_FILTER_UNBOUND        33521
 
 // Next default values for new objects
 // 
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        694
-#define _APS_NEXT_COMMAND_VALUE         33513
+#define _APS_NEXT_COMMAND_VALUE         33522
 #define _APS_NEXT_CONTROL_VALUE         1387
 #define _APS_NEXT_SYMED_VALUE           101
 #endif

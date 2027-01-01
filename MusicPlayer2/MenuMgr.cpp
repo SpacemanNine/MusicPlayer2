@@ -1,4 +1,4 @@
-﻿#include "stdafx.h"
+#include "stdafx.h"
 #include "MusicPlayer2.h"
 #include "MenuMgr.h"
 #include "WinVersionHelper.h"
@@ -705,6 +705,10 @@ void MenuMgr::CreateMenu(MenuBase& menu)
         menu.AppendItem(EX_ID(ID_PLAY_AS_NEXT), IconMgr::IconType::IT_Play_As_Next);
         menu.AppendSeparator();
         menu.AppendItem(EX_ID(ID_EXPLORE_ONLINE), IconMgr::IconType::IT_Online);
+        menu.AppendItem(EX_ID(ID_ONLINE_OPEN_CLIENT), IconMgr::IconType::IT_Online);
+        menu.AppendItem(EX_ID(ID_ONLINE_BIND_LOCAL), IconMgr::IconType::IT_Link);
+        menu.AppendItem(EX_ID(ID_ONLINE_UNBIND_LOCAL), IconMgr::IconType::IT_Cancel);
+        menu.AppendSeparator();
         menu.AppendItem(EX_ID(ID_FORMAT_CONVERT), IconMgr::IconType::IT_Convert);
         menu.AppendSubMenu(RateMenu, IconMgr::IconType::IT_Star);
         menu.AppendSeparator();
