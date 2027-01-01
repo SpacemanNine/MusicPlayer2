@@ -3,6 +3,7 @@
 #include "OnlineBindMediaLibDlg.h"
 #include "OnlineTrackManager.h"
 #include "OnlinePlaylistSync.h"
+#include "SongDataManager.h"
 #include "FilterHelper.h"
 #include "FilePathHelper.h"
 #include "MusicPlayer2.h"
@@ -46,7 +47,7 @@ COnlineMatchPreviewDlg::COnlineMatchPreviewDlg(std::vector<OnlineTrackMatchEntry
 
     m_dlg_template = BuildMatchDialogTemplate(
         WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_CENTER,
-        420, 260);
+        480, 260);
     InitModalIndirect(reinterpret_cast<LPCDLGTEMPLATE>(m_dlg_template.data()), pParent);
 }
 
@@ -58,10 +59,24 @@ BEGIN_MESSAGE_MAP(COnlineMatchPreviewDlg, CDialog)
     ON_BN_CLICKED(IDC_BTN_NEXT_CANDIDATE, &COnlineMatchPreviewDlg::OnBtnNextCandidate)
     ON_BN_CLICKED(IDC_BTN_BROWSE_LOCAL, &COnlineMatchPreviewDlg::OnBtnBrowseLocal)
     ON_BN_CLICKED(IDC_BTN_CHECK_HIGH, &COnlineMatchPreviewDlg::OnBtnCheckHigh)
+    ON_BN_CLICKED(IDC_BTN_CHECK_THRESHOLD, &COnlineMatchPreviewDlg::OnBtnCheckByThreshold)
     ON_BN_CLICKED(IDC_BTN_APPLY, &COnlineMatchPreviewDlg::OnBtnApply)
     ON_NOTIFY(NM_DBLCLK, IDC_LIST_MATCHES, &COnlineMatchPreviewDlg::OnDblClkList)
     ON_NOTIFY(LVN_ITEMCHANGED, IDC_LIST_MATCHES, &COnlineMatchPreviewDlg::OnItemChangedList)
 END_MESSAGE_MAP()
+
+BOOL COnlineMatchPreviewDlg::PreTranslateMessage(MSG* pMsg)
+{
+    if (pMsg != nullptr && pMsg->message == WM_KEYDOWN && pMsg->wParam == VK_RETURN)
+    {
+        if (GetFocus() == &m_edit_threshold)
+        {
+            OnBtnCheckByThreshold();
+            return TRUE;
+        }
+    }
+    return CDialog::PreTranslateMessage(pMsg);
+}
 
 BOOL COnlineMatchPreviewDlg::OnInitDialog()
 {
@@ -74,10 +89,11 @@ BOOL COnlineMatchPreviewDlg::OnInitDialog()
 
     const int margin = theApp.DPI(14);
     const int gap = theApp.DPI(8);
-    const int dlg_w = theApp.DPI(820);
-    const int dlg_h = theApp.DPI(520);
+    const int dlg_w = theApp.DPI(960);
+    const int dlg_h = theApp.DPI(540);
     const int summary_h = theApp.DPI(24);
     const int btn_h = theApp.DPI(28);
+    const int edit_h = theApp.DPI(24);
 
     CRect rc(0, 0, dlg_w, dlg_h);
     AdjustWindowRectEx(&rc, GetStyle(), FALSE, GetExStyle());
@@ -97,18 +113,24 @@ BOOL COnlineMatchPreviewDlg::OnInitDialog()
     m_list.SetFont(&m_font);
     m_list.SetExtendedStyle(LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_DOUBLEBUFFER);
 
-    m_list.InsertColumn(0, theApp.m_str_table.LoadText(L"TXT_ONLINE_COL_ONLINE_TRACK").c_str(), LVCFMT_LEFT, theApp.DPI(250));
-    m_list.InsertColumn(1, theApp.m_str_table.LoadText(L"TXT_ONLINE_COL_LOCAL_MATCH").c_str(), LVCFMT_LEFT, theApp.DPI(220));
-    m_list.InsertColumn(2, theApp.m_str_table.LoadText(L"TXT_ONLINE_COL_SCORE").c_str(), LVCFMT_LEFT, theApp.DPI(130));
-    m_list.InsertColumn(3, theApp.m_str_table.LoadText(L"TXT_PATH").c_str(), LVCFMT_LEFT, theApp.DPI(185));
+    m_list.InsertColumn(0, theApp.m_str_table.LoadText(L"TXT_ONLINE_COL_ONLINE_TRACK").c_str(), LVCFMT_LEFT, theApp.DPI(230));
+    m_list.InsertColumn(1, theApp.m_str_table.LoadText(L"TXT_ONLINE_COL_ONLINE_DURATION").c_str(), LVCFMT_RIGHT, theApp.DPI(74));
+    m_list.InsertColumn(2, theApp.m_str_table.LoadText(L"TXT_ONLINE_COL_LOCAL_MATCH").c_str(), LVCFMT_LEFT, theApp.DPI(215));
+    m_list.InsertColumn(3, theApp.m_str_table.LoadText(L"TXT_ONLINE_COL_LOCAL_DURATION").c_str(), LVCFMT_RIGHT, theApp.DPI(74));
+    m_list.InsertColumn(4, theApp.m_str_table.LoadText(L"TXT_ONLINE_COL_SCORE").c_str(), LVCFMT_LEFT, theApp.DPI(130));
+    m_list.InsertColumn(5, theApp.m_str_table.LoadText(L"TXT_PATH").c_str(), LVCFMT_LEFT, theApp.DPI(200));
 
     // 底部按钮区
     int x = margin;
-    const int w_next = theApp.DPI(118);
-    const int w_browse = theApp.DPI(122);
-    const int w_high = theApp.DPI(118);
-    const int w_apply = theApp.DPI(118);
-    const int w_cancel = theApp.DPI(82);
+    const int w_next = theApp.DPI(96);
+    const int w_browse = theApp.DPI(104);
+    const int w_high = theApp.DPI(106);
+    const int w_thresh_lbl = theApp.DPI(66);
+    const int w_thresh_edit = theApp.DPI(44);
+    const int w_percent = theApp.DPI(18);
+    const int w_thresh_btn = theApp.DPI(112);
+    const int w_apply = theApp.DPI(112);
+    const int w_cancel = theApp.DPI(78);
 
     m_btn_next_cand.Create(theApp.m_str_table.LoadText(L"BTN_ONLINE_NEXT_CANDIDATE").c_str(),
         WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
@@ -126,9 +148,34 @@ BOOL COnlineMatchPreviewDlg::OnInitDialog()
         WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
         CRect(x, btn_y, x + w_high, btn_y + btn_h), this, IDC_BTN_CHECK_HIGH);
     m_btn_check_high.SetFont(&m_font);
+    x += w_high + theApp.DPI(12);
+
+    m_static_threshold.Create(theApp.m_str_table.LoadText(L"TXT_ONLINE_THRESHOLD_LABEL").c_str(),
+        WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE | SS_RIGHT | SS_NOPREFIX,
+        CRect(x, btn_y, x + w_thresh_lbl, btn_y + btn_h), this, IDC_STATIC_THRESHOLD);
+    m_static_threshold.SetFont(&m_font);
+    x += w_thresh_lbl + theApp.DPI(4);
+
+    const int edit_y = btn_y + (btn_h - edit_h) / 2;
+    m_edit_threshold.Create(WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | ES_NUMBER | ES_CENTER,
+        CRect(x, edit_y, x + w_thresh_edit, edit_y + edit_h), this, IDC_EDIT_THRESHOLD);
+    m_edit_threshold.SetFont(&m_font);
+    m_edit_threshold.SetLimitText(3);
+    m_edit_threshold.SetWindowTextW(std::to_wstring(COnlineTrackMatcher::HIGH_CONFIDENCE_THRESHOLD).c_str());
+    x += w_thresh_edit + theApp.DPI(2);
+
+    m_static_percent.Create(L"%", WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE | SS_NOPREFIX,
+        CRect(x, btn_y, x + w_percent, btn_y + btn_h), this, IDC_STATIC_PERCENT);
+    m_static_percent.SetFont(&m_font);
+    x += w_percent + theApp.DPI(4);
+
+    m_btn_check_threshold.Create(theApp.m_str_table.LoadText(L"BTN_ONLINE_CHECK_THRESHOLD").c_str(),
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+        CRect(x, btn_y, x + w_thresh_btn, btn_y + btn_h), this, IDC_BTN_CHECK_THRESHOLD);
+    m_btn_check_threshold.SetFont(&m_font);
 
     m_btn_apply.Create(theApp.m_str_table.LoadText(L"BTN_ONLINE_APPLY_BINDINGS").c_str(),
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
         CRect(dlg_w - margin - w_cancel - gap - w_apply, btn_y, dlg_w - margin - w_cancel - gap, btn_y + btn_h),
         this, IDC_BTN_APPLY);
     m_btn_apply.SetFont(&m_font);
@@ -166,9 +213,11 @@ void COnlineMatchPreviewDlg::RefreshRow(int row)
 
     const auto& entry = m_entries[row];
     std::wstring online_disp = entry.online_song.GetArtist() + L" - " + entry.online_song.GetTitle();
-    if (!entry.online_song.length().isZero())
-        online_disp += L" [" + entry.online_song.length().toString() + L"]";
+    std::wstring online_dur = entry.online_song.length().isZero()
+        ? L"-"
+        : entry.online_song.length().toString();
     m_list.SetItemText(row, 0, online_disp.c_str());
+    m_list.SetItemText(row, 1, online_dur.c_str());
 
     if (!entry.manual_local_path.empty())
     {
@@ -180,31 +229,46 @@ void COnlineMatchPreviewDlg::RefreshRow(int row)
             if (entry.manual_cue_track > 0)
                 disp += L" [CUE #" + std::to_wstring(entry.manual_cue_track) + L"]";
         }
-        m_list.SetItemText(row, 1, disp.c_str());
-        m_list.SetItemText(row, 2, theApp.m_str_table.LoadText(L"TXT_ONLINE_MATCH_MANUAL").c_str());
-        m_list.SetItemText(row, 3, entry.manual_local_path.c_str());
+        SongInfo key_song;
+        key_song.file_path = entry.manual_local_path;
+        if (entry.manual_cue_track > 0)
+        {
+            key_song.is_cue = true;
+            key_song.track = entry.manual_cue_track;
+        }
+        SongInfo lib_song = CSongDataManager::GetInstance().GetSongInfo3(key_song);
+        std::wstring local_dur = lib_song.length().isZero() ? L"-" : lib_song.length().toString();
+
+        m_list.SetItemText(row, 2, disp.c_str());
+        m_list.SetItemText(row, 3, local_dur.c_str());
+        m_list.SetItemText(row, 4, theApp.m_str_table.LoadText(L"TXT_ONLINE_MATCH_MANUAL").c_str());
+        m_list.SetItemText(row, 5, entry.manual_local_path.c_str());
     }
     else if (entry.selected_candidate >= 0 && entry.selected_candidate < static_cast<int>(entry.candidates.size()))
     {
         const auto& cand = entry.candidates[entry.selected_candidate];
         std::wstring local_disp = cand.local_song.GetFileName();
-        if (!cand.local_song.length().isZero())
-            local_disp += L" [" + cand.local_song.length().toString() + L"]";
-        m_list.SetItemText(row, 1, local_disp.c_str());
+        std::wstring local_dur = cand.local_song.length().isZero()
+            ? L"-"
+            : cand.local_song.length().toString();
+
+        m_list.SetItemText(row, 2, local_disp.c_str());
+        m_list.SetItemText(row, 3, local_dur.c_str());
 
         std::wstring score_disp = std::to_wstring(cand.score) + L"%";
         if (!cand.reason.empty())
             score_disp += L" (" + cand.reason + L")";
         if (entry.candidates.size() > 1)
             score_disp += L" [" + std::to_wstring(entry.selected_candidate + 1) + L"/" + std::to_wstring(entry.candidates.size()) + L"]";
-        m_list.SetItemText(row, 2, score_disp.c_str());
-        m_list.SetItemText(row, 3, cand.local_song.file_path.c_str());
+        m_list.SetItemText(row, 4, score_disp.c_str());
+        m_list.SetItemText(row, 5, cand.local_song.file_path.c_str());
     }
     else
     {
-        m_list.SetItemText(row, 1, L"-");
-        m_list.SetItemText(row, 2, theApp.m_str_table.LoadText(L"TXT_ONLINE_MATCH_NONE").c_str());
-        m_list.SetItemText(row, 3, L"");
+        m_list.SetItemText(row, 2, L"-");
+        m_list.SetItemText(row, 3, L"-");
+        m_list.SetItemText(row, 4, theApp.m_str_table.LoadText(L"TXT_ONLINE_MATCH_NONE").c_str());
+        m_list.SetItemText(row, 5, L"");
     }
 
     m_list.SetCheck(row, (entry.checked && entry.HasLocalSelection()) ? TRUE : FALSE);
@@ -279,12 +343,41 @@ void COnlineMatchPreviewDlg::OnBtnBrowseLocal()
 
 void COnlineMatchPreviewDlg::OnBtnCheckHigh()
 {
+    m_edit_threshold.SetWindowTextW(std::to_wstring(COnlineTrackMatcher::HIGH_CONFIDENCE_THRESHOLD).c_str());
     m_populating = true;
     for (size_t i = 0; i < m_entries.size(); ++i)
     {
         bool is_high = m_entries[i].HasLocalSelection() && m_entries[i].GetTopScore() >= COnlineTrackMatcher::HIGH_CONFIDENCE_THRESHOLD;
         m_entries[i].checked = is_high;
         m_list.SetCheck(static_cast<int>(i), is_high ? TRUE : FALSE);
+    }
+    m_populating = false;
+    UpdateSummaryText();
+}
+
+void COnlineMatchPreviewDlg::OnBtnCheckByThreshold()
+{
+    CString str_val;
+    m_edit_threshold.GetWindowTextW(str_val);
+    str_val.Trim();
+    if (str_val.IsEmpty())
+        return;
+
+    int threshold = _wtoi(str_val.GetString());
+    if (threshold < 0)
+        threshold = 0;
+    else if (threshold > 100)
+    {
+        threshold = 100;
+        m_edit_threshold.SetWindowTextW(L"100");
+    }
+
+    m_populating = true;
+    for (size_t i = 0; i < m_entries.size(); ++i)
+    {
+        bool should_check = m_entries[i].HasLocalSelection() && m_entries[i].GetTopScore() >= threshold;
+        m_entries[i].checked = should_check;
+        m_list.SetCheck(static_cast<int>(i), should_check ? TRUE : FALSE);
     }
     m_populating = false;
     UpdateSummaryText();

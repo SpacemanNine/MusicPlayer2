@@ -18,13 +18,20 @@ protected:
         IDC_BTN_NEXT_CANDIDATE = 2203,
         IDC_BTN_BROWSE_LOCAL = 2204,
         IDC_BTN_CHECK_HIGH = 2205,
-        IDC_BTN_APPLY = 2206
+        IDC_BTN_APPLY = 2206,
+        IDC_STATIC_THRESHOLD = 2207,
+        IDC_EDIT_THRESHOLD = 2208,
+        IDC_STATIC_PERCENT = 2209,
+        IDC_BTN_CHECK_THRESHOLD = 2210
     };
 
     virtual BOOL OnInitDialog() override;
+    virtual BOOL PreTranslateMessage(MSG* pMsg) override;
+    virtual void OnOK() override {}
     afx_msg void OnBtnNextCandidate();
     afx_msg void OnBtnBrowseLocal();
     afx_msg void OnBtnCheckHigh();
+    afx_msg void OnBtnCheckByThreshold();
     afx_msg void OnBtnApply();
     afx_msg void OnDblClkList(NMHDR* pNMHDR, LRESULT* pResult);
     afx_msg void OnItemChangedList(NMHDR* pNMHDR, LRESULT* pResult);
@@ -47,6 +54,10 @@ private:
     CButton m_btn_next_cand;
     CButton m_btn_browse;
     CButton m_btn_check_high;
+    CStatic m_static_threshold;
+    CEdit m_edit_threshold;
+    CStatic m_static_percent;
+    CButton m_btn_check_threshold;
     CButton m_btn_apply;
     CButton m_btn_cancel;
 };
