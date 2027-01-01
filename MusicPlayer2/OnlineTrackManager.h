@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "SongInfo.h"
 #include <atomic>
 #include <cstdint>
@@ -30,6 +30,13 @@ struct OnlineTrackBinding
     std::int64_t updated_at{};
 };
 
+enum class OnlinePlaylistFilterMode
+{
+    ALL = 0,
+    PLAYABLE_ONLY,
+    UNBOUND_ONLY
+};
+
 class COnlineTrackManager
 {
 public:
@@ -39,6 +46,11 @@ public:
     void Save(const std::wstring& file_path);
     void SaveIfModified();
     bool IsModified() const;
+
+    // 播放列表筛选模式（全部 / 仅可播放 / 仅缺本地占位）
+    OnlinePlaylistFilterMode GetFilterMode() const;
+    void SetFilterMode(OnlinePlaylistFilterMode mode);
+    bool MatchesFilter(const SongInfo& song) const;
 
     // 虚拟 URI 识别与解析（严格区分于 CCommon::IsURL 的流媒体地址）
     static bool IsOnlinePlaceholderUri(const std::wstring& path);
@@ -89,5 +101,6 @@ private:
     std::unordered_map<std::wstring, OnlineTrackBinding> m_bindings;
     std::unordered_map<std::wstring, OnlineTrackMeta> m_online_meta;
     std::atomic<bool> m_modified{ false };
+    std::atomic<OnlinePlaylistFilterMode> m_filter_mode{ OnlinePlaylistFilterMode::ALL };
     mutable std::shared_mutex m_mutex;
 };

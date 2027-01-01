@@ -22,9 +22,16 @@ CPlayListCtrl::~CPlayListCtrl()
 {
 }
 
+bool CPlayListCtrl::IsFiltered() const
+{
+    return m_searched || m_online_filtered;
+}
+
 void CPlayListCtrl::ShowPlaylist(DisplayFormat display_format, bool search_result)
 {
     m_searched = search_result;
+    m_online_filtered = (COnlineTrackManager::GetInstance().GetFilterMode() != OnlinePlaylistFilterMode::ALL);
+    m_filtered_indices.clear();
     m_list_data.clear();
     if (m_all_song_info.size() == 1 && m_all_song_info[0].file_path.empty())
     {
@@ -32,7 +39,7 @@ void CPlayListCtrl::ShowPlaylist(DisplayFormat display_format, bool search_resul
         return;
     }
 
-    if (!search_result)		//显示所有曲目
+    if (!search_result && !m_online_filtered)		//显示所有曲目
     {
         int index{};
         for (const auto& song : m_all_song_info)
@@ -45,19 +52,40 @@ void CPlayListCtrl::ShowPlaylist(DisplayFormat display_format, bool search_resul
             index++;
         }
     }
-    else		//只显示搜索结果的曲目
+    else		//显示搜索/筛选后的曲目
     {
-        if (m_search_result.empty())
+        if (search_result)
+        {
+            for (int index : m_search_result)
+            {
+                if (index >= 0 && index < static_cast<int>(m_all_song_info.size())
+                    && COnlineTrackManager::GetInstance().MatchesFilter(m_all_song_info[index]))
+                {
+                    m_filtered_indices.push_back(index);
+                }
+            }
+        }
+        else
+        {
+            for (int index = 0; index < static_cast<int>(m_all_song_info.size()); ++index)
+            {
+                if (COnlineTrackManager::GetInstance().MatchesFilter(m_all_song_info[index]))
+                {
+                    m_filtered_indices.push_back(index);
+                }
+            }
+        }
+
+        if (m_filtered_indices.empty())
         {
             CListCtrlEx::RowData row_data;
             row_data[0] = wstring();
             row_data[1] = theApp.m_str_table.LoadText(L"TXT_PLAYLIST_CTRL_NO_RESULT_TO_SHOW");
             m_list_data.push_back(std::move(row_data));
-
         }
         else
         {
-            for (int index : m_search_result)
+            for (int index : m_filtered_indices)
             {
                 CListCtrlEx::RowData row_data;
                 row_data[0] = std::to_wstring(index + 1);
@@ -167,7 +195,7 @@ void CPlayListCtrl::OnMouseMove(UINT nFlags, CPoint point)
             if (m_nItem >= 0 && m_nItem < static_cast<int>(m_all_song_info.size()) && !m_dragging)
             {
                 int song_index;
-                if (!m_searched)
+                if (!IsFiltered())
                 {
                     song_index = m_nItem;
                 }
@@ -264,7 +292,8 @@ void CPlayListCtrl::OnNMCustomdraw(NMHDR *pNMHDR, LRESULT *pResult)
         {
             this_item_select = false;
             int highlight_item{ m_highlight_item };
-            if (m_searched && m_search_result.size() == 0)		//如果播放列表处于搜索状态且没有搜索结果
+            bool is_filtered = IsFiltered();
+            if (is_filtered && m_filtered_indices.empty())		//如果播放列表处于搜索或筛选状态且没有结果
             {
                 if (GetItemState(nmcd.dwItemSpec, LVIS_SELECTED) == LVIS_SELECTED)	//不允许选中行
                     SetItemState(nmcd.dwItemSpec, 0, LVIS_SELECTED);
@@ -273,17 +302,17 @@ void CPlayListCtrl::OnNMCustomdraw(NMHDR *pNMHDR, LRESULT *pResult)
             }
             else
             {
-                if (!m_searched || m_search_result.size() == m_all_song_info.size())	//当播放列表不处理搜索状态，或搜索结果数量等于播放列表中曲目数量时
+                if (!is_filtered)	//当播放列表不处于搜索/筛选状态时
                 {
                     highlight_item = m_highlight_item;
                 }
-                else		//如果播放列表处于搜索状态，则高亮项目应该为搜索结果的索引
+                else		//如果播放列表处于搜索或筛选状态，则高亮项目应该为筛选结果的索引
                 {
-                    auto iter = std::find(m_search_result.begin(), m_search_result.end(), m_highlight_item);
-                    if (iter == m_search_result.end())
+                    auto iter = std::find(m_filtered_indices.begin(), m_filtered_indices.end(), m_highlight_item);
+                    if (iter == m_filtered_indices.end())
                         highlight_item = -1;
                     else
-                        highlight_item = iter - m_search_result.begin();
+                        highlight_item = static_cast<int>(iter - m_filtered_indices.begin());
                 }
                 //当选中行又是高亮行时设置颜色
                 if (GetItemState(nmcd.dwItemSpec, LVIS_SELECTED) == LVIS_SELECTED && nmcd.dwItemSpec == highlight_item)
@@ -323,10 +352,10 @@ void CPlayListCtrl::OnNMCustomdraw(NMHDR *pNMHDR, LRESULT *pResult)
 
                 // 未绑定本地文件的在线占位曲目置灰显示
                 int actual_index = -1;
-                if (!m_searched)
+                if (!is_filtered)
                     actual_index = static_cast<int>(nmcd.dwItemSpec);
-                else if (nmcd.dwItemSpec < m_search_result.size())
-                    actual_index = m_search_result[nmcd.dwItemSpec];
+                else if (nmcd.dwItemSpec < m_filtered_indices.size())
+                    actual_index = m_filtered_indices[nmcd.dwItemSpec];
                 if (actual_index >= 0 && actual_index < static_cast<int>(m_all_song_info.size())
                     && COnlineTrackManager::GetInstance().IsUnboundPlaceholder(m_all_song_info[actual_index].file_path))
                 {
@@ -341,7 +370,7 @@ void CPlayListCtrl::OnNMCustomdraw(NMHDR *pNMHDR, LRESULT *pResult)
             left_color = lplvdr->clrTextBk;
             pDC->FillSolidRect(rect, left_color);
             //如果是高亮（正在播放）行，则在左侧绘制一个表示高亮的矩形
-            bool is_search_result_empty = (m_searched && m_search_result.empty());
+            bool is_search_result_empty = (is_filtered && m_filtered_indices.empty());
             if (nmcd.dwItemSpec == highlight_item && !is_search_result_empty)
             {
                 CRect highlight_rect = rect;

@@ -1,4 +1,4 @@
-﻿//播放列表专用的控件类，从CListCtrlEx派生，用于实现设置CListCtrl控件文字颜色
+//播放列表专用的控件类，从CListCtrlEx派生，用于实现设置CListCtrl控件文字颜色
 //以及鼠标提示信息
 #pragma once
 #include "AudioCommon.h"
@@ -19,6 +19,7 @@ public:
     void ShowPlaylist(DisplayFormat display_format, bool search_result = false);		//显示播放列表
     void QuickSearch(const wstring& key_words);		//根据关键字执行快速查找，查找文件名、歌曲标题、艺术家和唱片集，将找到的曲目的序号保存在m_search_result中
     void GetItemSelectedSearched(vector<int>& item_selected);		//获取处于搜索状态下播放列表选中的项目
+    bool IsFiltered() const;
     virtual void ShowPopupMenu(CMenu* pMenu, int item_index, CWnd* pWnd) override;
 
     void AdjustColumnWidth();
@@ -33,7 +34,9 @@ protected:
 
     const vector<SongInfo>& m_all_song_info;		//储存播放列表中所有歌曲的信息
     vector<int> m_search_result;					//储存快速搜索结果的歌曲序号
+    vector<int> m_filtered_indices;                 //储存应用在线状态筛选后的真实曲目序号
     bool m_searched{ false };
+    bool m_online_filtered{ false };
     ListData m_list_data;
 
 protected:

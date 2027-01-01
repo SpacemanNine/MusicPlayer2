@@ -271,6 +271,10 @@
     <ClInclude Include="SongMultiVersion.h" />
     <ClInclude Include="OnlineTrackManager.h" />
     <ClInclude Include="OnlinePlaceholderActionDlg.h" />
+    <ClInclude Include="OnlinePlaylistSync.h" />
+    <ClInclude Include="OnlinePlaylistSyncDlg.h" />
+    <ClInclude Include="OnlineTrackMatcher.h" />
+    <ClInclude Include="OnlineMatchPreviewDlg.h" />
     <ClInclude Include="QQMusicLyricDownload.h" />
     <ClInclude Include="CRecentList.h" />
     <ClInclude Include="CUIDrawer.h" />
@@ -522,6 +526,10 @@
     <ClCompile Include="SongMultiVersion.cpp" />
     <ClCompile Include="OnlineTrackManager.cpp" />
     <ClCompile Include="OnlinePlaceholderActionDlg.cpp" />
+    <ClCompile Include="OnlinePlaylistSync.cpp" />
+    <ClCompile Include="OnlinePlaylistSyncDlg.cpp" />
+    <ClCompile Include="OnlineTrackMatcher.cpp" />
+    <ClCompile Include="OnlineMatchPreviewDlg.cpp" />
     <ClCompile Include="QQMusicLyricDownload.cpp" />
     <ClCompile Include="CRecentList.cpp" />
     <ClCompile Include="CUIDrawer.cpp" />

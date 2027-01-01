@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "IconMgr.h"
 
 class MenuMgr
@@ -26,6 +26,7 @@ public:
         MainPlaylistDelMenu,                // 主窗口->子菜单"播放列表"->子菜单"删除"          播放列表工具栏->删除(1)
         MainPlaylistSortMenu,               // 主窗口->子菜单"播放列表"->子菜单"排序方式"      播放列表工具栏->排序(2)
         MainPlaylistDispModeMenu,           // 主窗口->子菜单"播放列表"->子菜单"播放列表显示方式"
+        MainPlaylistOnlineMenu,             // 主窗口->子菜单"播放列表"->子菜单"在线歌单同步与关联"
         MainLyricMenu,                      // 主窗口->子菜单"歌词"
         MainLrcChConvMenu,                  // 主窗口->子菜单"歌词"->子菜单"繁简转换"
         MainLrcInnerLrcMenu,                // 主窗口->子菜单"歌词"->子菜单"内嵌歌词"

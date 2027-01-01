@@ -1098,6 +1098,18 @@
     <ClInclude Include="OnlinePlaceholderActionDlg.h">
       <Filter>功能逻辑类\SongMultiVersion</Filter>
     </ClInclude>
+    <ClInclude Include="OnlinePlaylistSync.h">
+      <Filter>功能逻辑类\SongMultiVersion</Filter>
+    </ClInclude>
+    <ClInclude Include="OnlinePlaylistSyncDlg.h">
+      <Filter>功能逻辑类\SongMultiVersion</Filter>
+    </ClInclude>
+    <ClInclude Include="OnlineTrackMatcher.h">
+      <Filter>功能逻辑类\SongMultiVersion</Filter>
+    </ClInclude>
+    <ClInclude Include="OnlineMatchPreviewDlg.h">
+      <Filter>功能逻辑类\SongMultiVersion</Filter>
+    </ClInclude>
     <ClInclude Include="BassCore.h">
       <Filter>功能逻辑类\PlayerCore\BASS</Filter>
     </ClInclude>
@@ -1824,6 +1836,18 @@
       <Filter>功能逻辑类\SongMultiVersion</Filter>
     </ClCompile>
     <ClCompile Include="OnlinePlaceholderActionDlg.cpp">
+      <Filter>功能逻辑类\SongMultiVersion</Filter>
+    </ClCompile>
+    <ClCompile Include="OnlinePlaylistSync.cpp">
+      <Filter>功能逻辑类\SongMultiVersion</Filter>
+    </ClCompile>
+    <ClCompile Include="OnlinePlaylistSyncDlg.cpp">
+      <Filter>功能逻辑类\SongMultiVersion</Filter>
+    </ClCompile>
+    <ClCompile Include="OnlineTrackMatcher.cpp">
+      <Filter>功能逻辑类\SongMultiVersion</Filter>
+    </ClCompile>
+    <ClCompile Include="OnlineMatchPreviewDlg.cpp">
       <Filter>功能逻辑类\SongMultiVersion</Filter>
     </ClCompile>
     <ClCompile Include="BassCore.cpp">

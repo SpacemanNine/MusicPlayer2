@@ -746,16 +746,26 @@ bool UiElement::AbstractListElement::IsItemMatchKeyWord(int row, const std::wstr
 
 int UiElement::AbstractListElement::GetDisplayRowCount()
 {
-    if (searched)
-        return search_result.size();
-    else
+    if (!searched && !HasCustomRowFilter())
         return GetRowCount();
+    if (searched && !HasCustomRowFilter())
+        return search_result.size();
+    int count = 0;
+    int total = GetRowCount();
+    for (int i = 0; i < total; ++i)
+    {
+        if (IsRowDisplayed(i))
+            ++count;
+    }
+    return count;
 }
 
 bool UiElement::AbstractListElement::IsRowDisplayed(int row)
 {
     if (row >= 0 && row < GetRowCount())
     {
+        if (HasCustomRowFilter() && IsRowFilteredOut(row))
+            return false;
         //搜索状态下，仅搜索结果中的行显示
         if (searched)
         {
@@ -777,18 +787,43 @@ void UiElement::AbstractListElement::SetSelectionChangedTrigger(std::function<vo
 
 void UiElement::AbstractListElement::DisplayRowToAbsoluteRow(int& row)
 {
-    if (searched)       //查找状态下需要转换行号
+    if (!searched && !HasCustomRowFilter())
+        return;
+    if (searched && !HasCustomRowFilter())       //查找状态下需要转换行号
     {
         if (row >= 0 && row < static_cast<int>(search_result.size()))
             row = search_result[row];
         else
             row = -1;
+        return;
     }
+    if (row < 0)
+    {
+        row = -1;
+        return;
+    }
+    int displayed = 0;
+    int total = GetRowCount();
+    for (int i = 0; i < total; ++i)
+    {
+        if (IsRowDisplayed(i))
+        {
+            if (displayed == row)
+            {
+                row = i;
+                return;
+            }
+            ++displayed;
+        }
+    }
+    row = -1;
 }
 
 void UiElement::AbstractListElement::AbsoluteRowToDisplayRow(int& row)
 {
-    if (searched)       //查找状态下需要转换行号
+    if (!searched && !HasCustomRowFilter())
+        return;
+    if (searched && !HasCustomRowFilter())       //查找状态下需要转换行号
     {
         bool row_exist{};
         for (int i{}; i < static_cast<int>(search_result.size()); i++)
@@ -802,7 +837,20 @@ void UiElement::AbstractListElement::AbsoluteRowToDisplayRow(int& row)
         }
         if (!row_exist)
             row = -1;
+        return;
     }
+    if (row < 0 || !IsRowDisplayed(row))
+    {
+        row = -1;
+        return;
+    }
+    int displayed = 0;
+    for (int i = 0; i < row; ++i)
+    {
+        if (IsRowDisplayed(i))
+            ++displayed;
+    }
+    row = displayed;
 }
 
 int UiElement::AbstractListElement::GetListIndexByPoint(CPoint point)

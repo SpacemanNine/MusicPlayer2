@@ -1,4 +1,4 @@
-﻿#include "stdafx.h"
+#include "stdafx.h"
 #include "OnlineTrackManager.h"
 #include "Common.h"
 #include "SongDataManager.h"
@@ -35,6 +35,29 @@ COnlineTrackManager& COnlineTrackManager::GetInstance()
 {
     static COnlineTrackManager instance;
     return instance;
+}
+
+OnlinePlaylistFilterMode COnlineTrackManager::GetFilterMode() const
+{
+    return m_filter_mode.load();
+}
+
+void COnlineTrackManager::SetFilterMode(OnlinePlaylistFilterMode mode)
+{
+    m_filter_mode.store(mode);
+}
+
+bool COnlineTrackManager::MatchesFilter(const SongInfo& song) const
+{
+    auto mode = m_filter_mode.load();
+    if (mode == OnlinePlaylistFilterMode::ALL)
+        return true;
+    bool unbound = IsUnboundPlaceholder(song.file_path);
+    if (mode == OnlinePlaylistFilterMode::PLAYABLE_ONLY)
+        return !unbound;
+    if (mode == OnlinePlaylistFilterMode::UNBOUND_ONLY)
+        return unbound;
+    return true;
 }
 
 std::wstring COnlineTrackManager::NormalizePlatform(const std::wstring& platform)

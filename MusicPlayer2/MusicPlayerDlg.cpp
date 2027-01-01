@@ -37,6 +37,10 @@
 #include "UIDialog/UITestDialog.h"
 #include "OpenUrlDlg.h"
 #include "OnlineTrackManager.h"
+#include "OnlinePlaylistSync.h"
+#include "OnlinePlaylistSyncDlg.h"
+#include "OnlineTrackMatcher.h"
+#include "OnlineMatchPreviewDlg.h"
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -227,6 +231,12 @@ BEGIN_MESSAGE_MAP(CMusicPlayerDlg, CMainDialogBase)
     ON_COMMAND(ID_ONLINE_BIND_LOCAL, &CMusicPlayerDlg::OnOnlineBindLocal)
     ON_COMMAND(ID_ONLINE_UNBIND_LOCAL, &CMusicPlayerDlg::OnOnlineUnbindLocal)
     ON_COMMAND(ID_ONLINE_OPEN_CLIENT, &CMusicPlayerDlg::OnOnlineOpenClient)
+    ON_COMMAND(ID_ONLINE_SYNC_MANAGE, &CMusicPlayerDlg::OnOnlineSyncManage)
+    ON_COMMAND(ID_ONLINE_SYNC_REFRESH, &CMusicPlayerDlg::OnOnlineSyncRefresh)
+    ON_COMMAND(ID_ONLINE_AUTO_MATCH, &CMusicPlayerDlg::OnOnlineAutoMatch)
+    ON_COMMAND(ID_ONLINE_FILTER_ALL, &CMusicPlayerDlg::OnOnlineFilterAll)
+    ON_COMMAND(ID_ONLINE_FILTER_PLAYABLE, &CMusicPlayerDlg::OnOnlineFilterPlayable)
+    ON_COMMAND(ID_ONLINE_FILTER_UNBOUND, &CMusicPlayerDlg::OnOnlineFilterUnbound)
     ON_MESSAGE(WM_PLAYLIST_INI_START, &CMusicPlayerDlg::OnPlaylistIniStart)
     ON_COMMAND(ID_BROWSE_LYRIC, &CMusicPlayerDlg::OnBrowseLyric)
     ON_COMMAND(ID_TRANSLATE_TO_SIMPLIFIED_CHINESE, &CMusicPlayerDlg::OnTranslateToSimplifiedChinese)
@@ -1646,7 +1656,29 @@ void CMusicPlayerDlg::SetMenuState(CMenu* pMenu)
     pMenu->EnableMenuItem(ID_RATING_5, MF_BYCOMMAND | (rating_menu_emable ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_RATING_NONE, MF_BYCOMMAND | (rating_menu_emable ? MF_ENABLED : MF_GRAYED));
 
-    bool move_enable = playlist_mode && !m_searched && selete_valid;
+    bool is_synced_pl = playlist_mode && COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(CPlayer::GetInstance().GetPlaylistPath());
+    pMenu->EnableMenuItem(ID_ONLINE_SYNC_REFRESH, MF_BYCOMMAND | (is_synced_pl ? MF_ENABLED : MF_GRAYED));
+
+    bool has_any_unbound = false;
+    for (const auto& s : CPlayer::GetInstance().GetPlayList())
+    {
+        if (COnlineTrackManager::GetInstance().IsUnboundPlaceholder(s.file_path))
+        {
+            has_any_unbound = true;
+            break;
+        }
+    }
+    pMenu->EnableMenuItem(ID_ONLINE_AUTO_MATCH, MF_BYCOMMAND | (has_any_unbound ? MF_ENABLED : MF_GRAYED));
+
+    auto filter_mode = COnlineTrackManager::GetInstance().GetFilterMode();
+    UINT checked_filter_id = ID_ONLINE_FILTER_ALL;
+    if (filter_mode == OnlinePlaylistFilterMode::PLAYABLE_ONLY)
+        checked_filter_id = ID_ONLINE_FILTER_PLAYABLE;
+    else if (filter_mode == OnlinePlaylistFilterMode::UNBOUND_ONLY)
+        checked_filter_id = ID_ONLINE_FILTER_UNBOUND;
+    pMenu->CheckMenuRadioItem(ID_ONLINE_FILTER_ALL, ID_ONLINE_FILTER_UNBOUND, checked_filter_id, MF_BYCOMMAND | MF_CHECKED);
+
+    bool move_enable = playlist_mode && !m_playlist_list.IsFiltered() && selete_valid;
     pMenu->EnableMenuItem(ID_MOVE_PLAYLIST_ITEM_UP, MF_BYCOMMAND | (move_enable ? MF_ENABLED : MF_GRAYED));
     pMenu->EnableMenuItem(ID_MOVE_PLAYLIST_ITEM_DOWN, MF_BYCOMMAND | (move_enable ? MF_ENABLED : MF_GRAYED));
 
@@ -3365,11 +3397,11 @@ void CMusicPlayerDlg::OnNMDblclkPlaylistList(NMHDR* pNMHDR, LRESULT* pResult)
     LPNMITEMACTIVATE pNMItemActivate = reinterpret_cast<LPNMITEMACTIVATE>(pNMHDR);
     SetUiPlaylistSelected(pNMItemActivate->iItem);
     int song_index{};
-    if (!m_searched)    //如果播放列表不在搜索状态，则当前选中项的行号就是曲目的索引
+    if (!m_playlist_list.IsFiltered())    //如果播放列表不在搜索或筛选状态，则当前选中项的行号就是曲目的索引
     {
         song_index = pNMItemActivate->iItem;
     }
-    else        //如果播放列表处理选中状态，则曲目的索引是选中行第一列的数字-1
+    else        //如果播放列表处于搜索或筛选状态，则曲目的索引是选中行第一列的数字-1
     {
         CString str;
         str = m_playlist_list.GetItemText(pNMItemActivate->iItem, 0);
@@ -3413,7 +3445,7 @@ void CMusicPlayerDlg::OnNMRClickPlaylistList(NMHDR* pNMHDR, LRESULT* pResult)
 {
     LPNMITEMACTIVATE pNMItemActivate = reinterpret_cast<LPNMITEMACTIVATE>(pNMHDR);
     SetUiPlaylistSelected(pNMItemActivate->iItem);
-    if (!m_searched)
+    if (!m_playlist_list.IsFiltered())
     {
         m_item_selected = pNMItemActivate->iItem;   //获取鼠标选中的项目
         m_playlist_list.GetItemSelected(m_items_selected);      //获取多个选中的项目
@@ -4492,6 +4524,189 @@ void CMusicPlayerDlg::OnOnlineOpenClient()
             COnlineTrackManager::GetInstance().OpenInClientApp(song.file_path);
         }
     }
+}
+
+void CMusicPlayerDlg::OnOnlineSyncManage()
+{
+    COnlinePlaylistSyncDlg dlg(this);
+    dlg.DoModal();
+
+    const auto& synced_paths = dlg.GetSyncedPlaylistPaths();
+    if (!synced_paths.empty())
+    {
+        CMusicPlayerCmdHelper::RefreshMediaTabData(CMusicPlayerCmdHelper::ML_PLAYLIST);
+        if (dlg.ShouldRunAutoMatch())
+        {
+            // 收集刚同步歌单中的所有未绑定占位曲目（按 URI 去重）
+            std::vector<SongInfo> unbound_tracks;
+            std::unordered_set<std::wstring> seen;
+            for (const auto& pl_path : synced_paths)
+            {
+                CPlaylistFile pl_file;
+                pl_file.LoadFromFile(pl_path);
+                for (const auto& s : pl_file.GetPlaylist())
+                {
+                    if (COnlineTrackManager::GetInstance().IsUnboundPlaceholder(s.file_path) && seen.insert(s.file_path).second)
+                        unbound_tracks.push_back(s);
+                }
+            }
+            if (!unbound_tracks.empty())
+            {
+                CWaitCursor wait_cursor;
+                auto entries = COnlineTrackMatcher::MatchAgainstMediaLib(unbound_tracks);
+                COnlineMatchPreviewDlg match_dlg(std::move(entries), this);
+                if (match_dlg.DoModal() == IDOK && match_dlg.GetAppliedCount() > 0)
+                {
+                    COnlineTrackManager::GetInstance().EnrichPlaylistSongs(CPlayer::GetInstance().GetPlayList());
+                    ShowPlayList();
+                    CPlayerUIBase* ui = GetCurrentUi();
+                    if (ui != nullptr)
+                    {
+                        std::wstring tip = theApp.m_str_table.LoadTextFormat(L"MSG_ONLINE_MATCH_APPLIED", { match_dlg.GetAppliedCount() });
+                        ui->ShowUiTipInfo(tip);
+                    }
+                }
+            }
+        }
+    }
+}
+
+void CMusicPlayerDlg::OnOnlineSyncRefresh()
+{
+    if (!CPlayer::GetInstance().IsPlaylistMode())
+        return;
+
+    std::wstring cur_pl_path = CPlayer::GetInstance().GetPlaylistPath();
+    if (!COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(cur_pl_path))
+        return;
+
+    CWaitCursor wait_cursor;
+    OnlineSyncMergeStats stats;
+    std::wstring err_msg;
+    if (!COnlinePlaylistSyncMgr::GetInstance().RefreshSyncedPlaylist(cur_pl_path, stats, err_msg))
+    {
+        MessageBoxW(err_msg.c_str(), nullptr, MB_ICONERROR | MB_OK);
+        return;
+    }
+
+    CPlayer::GetInstance().ReloadPlaylist(MR_MIN_REQUIRED);
+
+    int unbound_cnt = (std::max)(0, stats.total_remote_count - stats.already_bound_count);
+    std::wstring summary = theApp.m_str_table.LoadTextFormat(L"MSG_ONLINE_SYNC_SUMMARY",
+        { 1, stats.added_count, stats.updated_count, stats.removed_placeholder_count, stats.preserved_local_count, unbound_cnt });
+    if (unbound_cnt > 0)
+    {
+        std::wstring prompt = summary + L"\r\n\r\n" + theApp.m_str_table.LoadText(L"MSG_ONLINE_ASK_AUTO_MATCH");
+        if (MessageBoxW(prompt.c_str(), nullptr, MB_ICONQUESTION | MB_YESNO) == IDYES)
+        {
+            std::vector<SongInfo> unbound_tracks;
+            std::unordered_set<std::wstring> seen;
+            CPlaylistFile pl_file;
+            pl_file.LoadFromFile(cur_pl_path);
+            for (const auto& s : pl_file.GetPlaylist())
+            {
+                if (COnlineTrackManager::GetInstance().IsUnboundPlaceholder(s.file_path) && seen.insert(s.file_path).second)
+                    unbound_tracks.push_back(s);
+            }
+            if (!unbound_tracks.empty())
+            {
+                CWaitCursor match_wait;
+                auto entries = COnlineTrackMatcher::MatchAgainstMediaLib(unbound_tracks);
+                COnlineMatchPreviewDlg match_dlg(std::move(entries), this);
+                if (match_dlg.DoModal() == IDOK && match_dlg.GetAppliedCount() > 0)
+                {
+                    COnlineTrackManager::GetInstance().EnrichPlaylistSongs(CPlayer::GetInstance().GetPlayList());
+                    ShowPlayList();
+                    CPlayerUIBase* ui = GetCurrentUi();
+                    if (ui != nullptr)
+                    {
+                        std::wstring tip = theApp.m_str_table.LoadTextFormat(L"MSG_ONLINE_MATCH_APPLIED", { match_dlg.GetAppliedCount() });
+                        ui->ShowUiTipInfo(tip);
+                    }
+                }
+            }
+            return;
+        }
+    }
+    else
+    {
+        CPlayerUIBase* ui = GetCurrentUi();
+        if (ui != nullptr)
+            ui->ShowUiTipInfo(summary);
+        else
+            MessageBoxW(summary.c_str(), nullptr, MB_ICONINFORMATION | MB_OK);
+    }
+}
+
+void CMusicPlayerDlg::OnOnlineAutoMatch()
+{
+    std::vector<SongInfo> unbound_tracks;
+    std::unordered_set<std::wstring> seen;
+    for (const auto& song : CPlayer::GetInstance().GetPlayList())
+    {
+        if (COnlineTrackManager::GetInstance().IsUnboundPlaceholder(song.file_path) && seen.insert(song.file_path).second)
+        {
+            unbound_tracks.push_back(song);
+        }
+    }
+
+    if (unbound_tracks.empty())
+    {
+        MessageBoxW(theApp.m_str_table.LoadText(L"MSG_ONLINE_NO_UNBOUND_TRACKS").c_str(), nullptr, MB_ICONINFORMATION | MB_OK);
+        return;
+    }
+
+    CWaitCursor wait_cursor;
+    auto entries = COnlineTrackMatcher::MatchAgainstMediaLib(unbound_tracks);
+    COnlineMatchPreviewDlg match_dlg(std::move(entries), this);
+    if (match_dlg.DoModal() == IDOK && match_dlg.GetAppliedCount() > 0)
+    {
+        COnlineTrackManager::GetInstance().EnrichPlaylistSongs(CPlayer::GetInstance().GetPlayList());
+        ShowPlayList();
+        CPlayerUIBase* ui = GetCurrentUi();
+        if (ui != nullptr)
+        {
+            std::wstring tip = theApp.m_str_table.LoadTextFormat(L"MSG_ONLINE_MATCH_APPLIED", { match_dlg.GetAppliedCount() });
+            ui->ShowUiTipInfo(tip);
+        }
+    }
+}
+
+static void ShowOnlineFilterStatsTip(CMusicPlayerDlg* pDlg, OnlinePlaylistFilterMode mode)
+{
+    COnlineTrackManager::GetInstance().SetFilterMode(mode);
+    pDlg->ShowPlayList();
+
+    int total = CPlayer::GetInstance().GetSongNum();
+    int unbound = 0;
+    for (const auto& s : CPlayer::GetInstance().GetPlayList())
+    {
+        if (COnlineTrackManager::GetInstance().IsUnboundPlaceholder(s.file_path))
+            unbound++;
+    }
+    int playable = (std::max)(0, total - unbound);
+
+    CPlayerUIBase* ui = pDlg->GetCurrentUi();
+    if (ui != nullptr)
+    {
+        std::wstring tip = theApp.m_str_table.LoadTextFormat(L"MSG_ONLINE_FILTER_STATS", { total, playable, unbound });
+        ui->ShowUiTipInfo(tip);
+    }
+}
+
+void CMusicPlayerDlg::OnOnlineFilterAll()
+{
+    ShowOnlineFilterStatsTip(this, OnlinePlaylistFilterMode::ALL);
+}
+
+void CMusicPlayerDlg::OnOnlineFilterPlayable()
+{
+    ShowOnlineFilterStatsTip(this, OnlinePlaylistFilterMode::PLAYABLE_ONLY);
+}
+
+void CMusicPlayerDlg::OnOnlineFilterUnbound()
+{
+    ShowOnlineFilterStatsTip(this, OnlinePlaylistFilterMode::UNBOUND_ONLY);
 }
 
 UINT CMusicPlayerDlg::ViewOnlineThreadFunc(LPVOID lpParam)

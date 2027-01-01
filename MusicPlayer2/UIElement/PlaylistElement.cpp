@@ -93,6 +93,23 @@ bool UiElement::Playlist::IsRowDisabled(int row)
     return false;
 }
 
+bool UiElement::Playlist::HasCustomRowFilter() const
+{
+    return COnlineTrackManager::GetInstance().GetFilterMode() != OnlinePlaylistFilterMode::ALL;
+}
+
+bool UiElement::Playlist::IsRowFilteredOut(int row) const
+{
+    if (!HasCustomRowFilter())
+        return false;
+    if (row >= 0 && row < CPlayer::GetInstance().GetSafeSongNum())
+    {
+        const SongInfo& song_info = CPlayer::GetInstance().GetSafePlaylistItem(row);
+        return !COnlineTrackManager::GetInstance().MatchesFilter(song_info);
+    }
+    return false;
+}
+
 int UiElement::Playlist::GetColumnScrollTextWhenSelected()
 {
     return COL_TRACK;

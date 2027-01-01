@@ -402,6 +402,12 @@ public:
     afx_msg void OnOnlineBindLocal();
     afx_msg void OnOnlineUnbindLocal();
     afx_msg void OnOnlineOpenClient();
+    afx_msg void OnOnlineSyncManage();
+    afx_msg void OnOnlineSyncRefresh();
+    afx_msg void OnOnlineAutoMatch();
+    afx_msg void OnOnlineFilterAll();
+    afx_msg void OnOnlineFilterPlayable();
+    afx_msg void OnOnlineFilterUnbound();
 protected:
     afx_msg LRESULT OnPlaylistIniStart(WPARAM wParam, LPARAM lParam);
 public:

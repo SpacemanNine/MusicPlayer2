@@ -235,6 +235,8 @@ const wchar_t* MenuMgr::GetMenuNameStr(MenuMgr::MenuType menu_type)
         return L"MAIN_PLAYLIST_SORT";
     case MenuMgr::MainPlaylistDispModeMenu:
         return L"MAIN_PLAYLIST_DISP_MODE";
+    case MenuMgr::MainPlaylistOnlineMenu:
+        return L"MAIN_PLAYLIST_ONLINE";
     case MenuMgr::MainLyricMenu:
         return L"MAIN_LRC";
     case MenuMgr::MainLrcChConvMenu:
@@ -427,6 +429,7 @@ void MenuMgr::CreateMenu(MenuBase& menu)
         menu.AppendSeparator();
         menu.AppendSubMenu(MainPlaylistSortMenu, IconMgr::IconType::IT_Sort_Mode);
         menu.AppendSubMenu(MainPlaylistDispModeMenu, IconMgr::IconType::IT_Playlist_Display_Mode);
+        menu.AppendSubMenu(MainPlaylistOnlineMenu, IconMgr::IconType::IT_Online);
         menu.AppendSeparator();
         menu.AppendItem(EX_ID(ID_LOCATE_TO_CURRENT), IconMgr::IconType::IT_Locate);
         break;
@@ -462,6 +465,16 @@ void MenuMgr::CreateMenu(MenuBase& menu)
         menu.AppendItem(EX_ID(ID_DISP_TITLE));
         menu.AppendItem(EX_ID(ID_DISP_ARTIST_TITLE));
         menu.AppendItem(EX_ID(ID_DISP_TITLE_ARTIST));
+        break;
+    case MenuMgr::MainPlaylistOnlineMenu:
+        menu.CreateMenu(true, true);
+        menu.AppendItem(EX_ID(ID_ONLINE_SYNC_MANAGE), IconMgr::IconType::IT_Online);
+        menu.AppendItem(EX_ID(ID_ONLINE_SYNC_REFRESH), IconMgr::IconType::IT_Loop_Playlist);
+        menu.AppendItem(EX_ID(ID_ONLINE_AUTO_MATCH), IconMgr::IconType::IT_Link);
+        menu.AppendSeparator();
+        menu.AppendItem(EX_ID(ID_ONLINE_FILTER_ALL));
+        menu.AppendItem(EX_ID(ID_ONLINE_FILTER_PLAYABLE));
+        menu.AppendItem(EX_ID(ID_ONLINE_FILTER_UNBOUND));
         break;
     case MenuMgr::MainLyricMenu:
         menu.CreateMenu(true, true);
@@ -580,6 +593,7 @@ void MenuMgr::CreateMenu(MenuBase& menu)
         menu.AppendItem(EX_ID(ID_SAVE_CURRENT_PLAYLIST_AS), IconMgr::IconType::IT_Save_As);
         menu.AppendItem(EX_ID(ID_PLAYLIST_FIX_PATH_ERROR), IconMgr::IconType::IT_Fix);
         menu.AppendSubMenu(MainPlaylistDispModeMenu, IconMgr::IconType::IT_Playlist_Display_Mode);
+        menu.AppendSubMenu(MainPlaylistOnlineMenu, IconMgr::IconType::IT_Online);
         menu.AppendItem(EX_ID(ID_LOCATE_TO_CURRENT), IconMgr::IconType::IT_Locate);
         menu.AppendSeparator();
         menu.AppendItem(EX_ID(ID_PLAYLIST_OPTIONS), IconMgr::IconType::IT_Setting);
@@ -592,6 +606,7 @@ void MenuMgr::CreateMenu(MenuBase& menu)
         menu.AppendSeparator();
         menu.AppendItem(EX_ID(ID_PLAYLIST_FIX_PATH_ERROR), IconMgr::IconType::IT_Fix);
         menu.AppendSubMenu(MainPlaylistDispModeMenu, IconMgr::IconType::IT_Playlist_Display_Mode);
+        menu.AppendSubMenu(MainPlaylistOnlineMenu, IconMgr::IconType::IT_Online);
         menu.AppendItem(EX_ID(ID_PLAYLIST_OPTIONS), IconMgr::IconType::IT_Setting);
         break;
     case MenuMgr::PlaylistToolBarEditMenu:

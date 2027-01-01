@@ -13,6 +13,7 @@
 #include "MusicPlayerCmdHelper.h"
 #include "SongDataManager.h"
 #include "OnlineTrackManager.h"
+#include "OnlinePlaylistSync.h"
 #include "UiMediaLibItemMgr.h"
 #include "NeteaseLyricDownload.h"
 #include "QQMusicLyricDownload.h"
@@ -376,6 +377,7 @@ void CMusicPlayerApp::SaveSongData()
 {
     CSongDataManager::GetInstance().SaveSongData(m_song_data_path);
     COnlineTrackManager::GetInstance().SaveIfModified();
+    COnlinePlaylistSyncMgr::GetInstance().Save();
 }
 
 void CMusicPlayerApp::CheckUpdate(bool message)
@@ -712,6 +714,7 @@ void CMusicPlayerApp::LoadSongData()
 {
     CSongDataManager::GetInstance().LoadSongData(m_song_data_path);
     COnlineTrackManager::GetInstance().Load(m_online_bindings_path);
+    COnlinePlaylistSyncMgr::GetInstance().Load(m_online_sync_config_path);
 }
 
 LRESULT CMusicPlayerApp::MultiMediaKeyHookProc(int nCode, WPARAM wParam, LPARAM lParam)

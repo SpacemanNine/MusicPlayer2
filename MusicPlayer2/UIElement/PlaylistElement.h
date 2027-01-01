@@ -32,6 +32,8 @@ namespace UiElement
         virtual std::wstring GetEmptyString() override;
         virtual bool IsHighlightRow(int row) override;
         virtual bool IsRowDisabled(int row) override;
+        virtual bool HasCustomRowFilter() const override;
+        virtual bool IsRowFilteredOut(int row) const override;
         virtual int GetColumnScrollTextWhenSelected() override;
         virtual bool ShowTooltip() override;
         virtual std::wstring GetToolTipText(int row) override;
