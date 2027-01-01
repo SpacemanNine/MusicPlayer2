@@ -270,7 +270,7 @@ void COnlinePlaylistSyncDlg::OnBtnImportJson()
     CMusicPlayerCmdHelper::RefreshMediaTabData(CMusicPlayerCmdHelper::ML_PLAYLIST);
     if (CPlayer::GetInstance().IsPlaylistMode() && CPlayer::GetInstance().GetPlaylistPath() == local_playlist_path)
     {
-        CPlayer::GetInstance().ReloadPlaylist(MR_MIN_REQUIRED);
+        CPlayer::GetInstance().ReloadPlaylist(MR_MIN_REQUIRED, false);
     }
 
     int unbound_cnt = (std::max)(0, stats.total_remote_count - stats.already_bound_count);
@@ -413,7 +413,7 @@ LRESULT COnlinePlaylistSyncDlg::OnSyncDone(WPARAM wParam, LPARAM lParam)
         const std::wstring cur_pl = CPlayer::GetInstance().GetPlaylistPath();
         if (std::find(payload->synced_paths.begin(), payload->synced_paths.end(), cur_pl) != payload->synced_paths.end())
         {
-            CPlayer::GetInstance().ReloadPlaylist(MR_MIN_REQUIRED);
+            CPlayer::GetInstance().ReloadPlaylist(MR_MIN_REQUIRED, false);
         }
     }
 

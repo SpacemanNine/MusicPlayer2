@@ -307,7 +307,7 @@ private:
     // 更新并保存最近播放文件夹/播放列表到文件，PlayTrack不需要保存playlist故设置参数控制
     void SaveRecentInfoToFiles(bool save_playlist = true);
     // 启动列表初始化方法前的共有操作
-    bool BeforeIniPlayList(bool continue_play = false, bool force_continue_play = false);
+    bool BeforeIniPlayList(bool continue_play = false, bool force_continue_play = false, bool save_playlist = true);
 
 public:
     // 以下方法调用后时间上直到IniPlaylistComplate的最后unlock为止
@@ -352,7 +352,7 @@ public:
     int AddSongsToPlaylist(const vector<SongInfo>& songs);
 
     // 重新载入播放列表（没能取得播放状态锁返回false）
-    bool ReloadPlaylist(MediaLibRefreshMode refresh_mode);
+    bool ReloadPlaylist(MediaLibRefreshMode refresh_mode, bool save_playlist = true);
     // 翻转是否包含子文件夹设置，如果当前为文件夹模式则直接重新加载播放列表（没能取得播放状态锁返回false）
     bool SetContainSubFolder();
 

@@ -1263,13 +1263,13 @@ void CPlayer::SaveRecentInfoToFiles(bool save_playlist)
     CRecentList::Instance().SaveData();
 }
 
-bool CPlayer::BeforeIniPlayList(bool continue_play, bool force_continue_play)
+bool CPlayer::BeforeIniPlayList(bool continue_play, bool force_continue_play, bool save_playlist)
 {
     if (m_loading) return false;
     if (!GetPlayStatusMutex().try_lock_for(std::chrono::milliseconds(1000))) return false;
     m_loading = true;
     IniPlayerCore();
-    SaveRecentInfoToFiles();
+    SaveRecentInfoToFiles(save_playlist);
     // 实现同曲目播放保持
     if ((continue_play && theApp.m_play_setting_data.continue_when_switch_playlist) || force_continue_play)
     {
@@ -1531,9 +1531,9 @@ int CPlayer::AddSongsToPlaylist(const vector<SongInfo>& songs)
     return added;
 }
 
-bool CPlayer::ReloadPlaylist(MediaLibRefreshMode refresh_mode)
+bool CPlayer::ReloadPlaylist(MediaLibRefreshMode refresh_mode, bool save_playlist)
 {
-    if (!BeforeIniPlayList(true, true))
+    if (!BeforeIniPlayList(true, true, save_playlist))
         return false;
 
     if (IsPlaylistMode())
@@ -2644,7 +2644,7 @@ void CPlayer::OnExit()
 
 void CPlayer::SaveCurrentPlaylist()
 {
-    if (m_playlist_mode == PM_PLAYLIST)
+    if (m_playlist_mode == PM_PLAYLIST && !COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(m_playlist_path))
         CPlaylistFile::SavePlaylistToFile(m_playlist, m_playlist_path);
 }
 

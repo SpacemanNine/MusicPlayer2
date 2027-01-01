@@ -282,7 +282,7 @@ LRESULT COnlineSyncRefreshDlg::OnRefreshDone(WPARAM wParam, LPARAM lParam)
                 && COnlineTrackManager::NormalizeLocalPathForCompare(CPlayer::GetInstance().GetPlaylistPath())
                     == COnlineTrackManager::NormalizeLocalPathForCompare(m_local_playlist_path))
             {
-                CPlayer::GetInstance().ReloadPlaylist(MR_MIN_REQUIRED);
+                CPlayer::GetInstance().ReloadPlaylist(MR_MIN_REQUIRED, false);
             }
             CMusicPlayerCmdHelper::RefreshMediaTabData(CMusicPlayerCmdHelper::ML_PLAYLIST);
 
