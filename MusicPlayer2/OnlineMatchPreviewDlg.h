@@ -28,6 +28,8 @@ protected:
     virtual BOOL OnInitDialog() override;
     virtual BOOL PreTranslateMessage(MSG* pMsg) override;
     virtual void OnOK() override {}
+    afx_msg void OnSize(UINT nType, int cx, int cy);
+    afx_msg void OnGetMinMaxInfo(MINMAXINFO* lpMMI);
     afx_msg void OnBtnNextCandidate();
     afx_msg void OnBtnBrowseLocal();
     afx_msg void OnBtnCheckHigh();
@@ -39,6 +41,7 @@ protected:
     DECLARE_MESSAGE_MAP()
 
 private:
+    void LayoutControls(int cx, int cy);
     void RefreshRow(int row);
     void UpdateSummaryText();
     int GetSelectedRow() const;
