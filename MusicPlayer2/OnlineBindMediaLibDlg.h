@@ -25,11 +25,11 @@ protected:
         IDC_ONLINE_BIND_OK = 2307
     };
 
-    enum SortOrder
+    enum class ColumnSortOrder
     {
-        SORT_DEFAULT = 0,
-        SORT_ASC,
-        SORT_DESC
+        Default = 0,
+        Ascending,
+        Descending
     };
 
     struct MediaLibRowItem
@@ -68,7 +68,7 @@ private:
     std::vector<MediaLibRowItem> m_all_items;
     std::vector<int> m_filtered_indices;
     int m_sort_col{ -1 };
-    SortOrder m_sort_order{ SORT_DEFAULT };
+    ColumnSortOrder m_sort_order{ ColumnSortOrder::Default };
 
     std::wstring m_selected_local_path;
     int m_selected_cue_track{};

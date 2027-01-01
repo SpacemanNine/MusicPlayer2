@@ -284,7 +284,7 @@ void COnlineBindMediaLibDlg::SortFilteredIndices()
     if (m_filtered_indices.size() < 2)
         return;
 
-    if (m_sort_order == SORT_DEFAULT || m_sort_col < 0)
+    if (m_sort_order == ColumnSortOrder::Default || m_sort_col < 0)
     {
         // m_all_items 始终保持默认排序（匹配度降序），按原下标排序即恢复默认顺序
         std::sort(m_filtered_indices.begin(), m_filtered_indices.end());
@@ -292,7 +292,7 @@ void COnlineBindMediaLibDlg::SortFilteredIndices()
     }
 
     const int col = m_sort_col;
-    const bool asc = (m_sort_order == SORT_ASC);
+    const bool asc = (m_sort_order == ColumnSortOrder::Ascending);
     std::stable_sort(m_filtered_indices.begin(), m_filtered_indices.end(),
         [this, col, asc](int lhs_idx, int rhs_idx) {
             const auto& a = m_all_items[lhs_idx];
@@ -344,9 +344,9 @@ void COnlineBindMediaLibDlg::UpdateHeaderSortIndicator()
             hdi.fmt &= ~(HDF_SORTUP | HDF_SORTDOWN);
             if (c == m_sort_col)
             {
-                if (m_sort_order == SORT_ASC)
+                if (m_sort_order == ColumnSortOrder::Ascending)
                     hdi.fmt |= HDF_SORTUP;
-                else if (m_sort_order == SORT_DESC)
+                else if (m_sort_order == ColumnSortOrder::Descending)
                     hdi.fmt |= HDF_SORTDOWN;
             }
             pHeader->SetItem(c, &hdi);
@@ -440,19 +440,19 @@ void COnlineBindMediaLibDlg::OnColumnClick(NMHDR* pNMHDR, LRESULT* pResult)
         if (col != m_sort_col)
         {
             m_sort_col = col;
-            m_sort_order = SORT_ASC;
+            m_sort_order = ColumnSortOrder::Ascending;
         }
-        else if (m_sort_order == SORT_DEFAULT)
+        else if (m_sort_order == ColumnSortOrder::Default)
         {
-            m_sort_order = SORT_ASC;
+            m_sort_order = ColumnSortOrder::Ascending;
         }
-        else if (m_sort_order == SORT_ASC)
+        else if (m_sort_order == ColumnSortOrder::Ascending)
         {
-            m_sort_order = SORT_DESC;
+            m_sort_order = ColumnSortOrder::Descending;
         }
         else
         {
-            m_sort_order = SORT_DEFAULT;
+            m_sort_order = ColumnSortOrder::Default;
             m_sort_col = -1;
         }
 
