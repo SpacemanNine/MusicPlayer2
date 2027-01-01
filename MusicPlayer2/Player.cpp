@@ -359,25 +359,38 @@ void CPlayer::IniPlaylistComplate()
                 m_current_position.fromInt(0);  // m_index失效时同时清除进度（这样略有不足，理论上只要m_index指向的歌曲改变就应当清除进度，不过这需要PathInfo和PlaylistInfo改track为SongInfo(SongKey)）
         }
         // 如果初始选中的曲目是未绑定本地文件的在线占位曲目，自动定位到首个可播曲目
-        if (m_index >= 0 && m_index < GetSongNum()
-            && COnlineTrackManager::GetInstance().IsUnboundPlaceholder(m_playlist[m_index].file_path))
+        if (IsCurrentTrackUnboundPlaceholder())
         {
-            for (int i = 0; i < GetSongNum(); ++i)
+            int playable_idx = FindPlayableTrackIndex(m_index, 1, true);
+            if (playable_idx >= 0)
             {
-                if (COnlineTrackManager::GetInstance().IsSongPlayable(m_playlist[i]))
-                {
-                    m_index = i;
-                    m_current_position.fromInt(0);
-                    break;
-                }
+                m_index = playable_idx;
+                m_current_position.fromInt(0);
             }
         }
-        MusicControl(Command::OPEN);
-        MusicControl(Command::SEEK);
-        // 这行判断描述如下：m_current_song_tmp被找到时以m_current_song_playing_tmp为准，覆盖其他设置
-        // 没有找到m_current_song_tmp则当(theApp.m_play_setting_data.auto_play_when_start || m_thread_info.play)为true时播放
-        if ((theApp.m_play_setting_data.auto_play_when_start && !tmp_find) || m_thread_info.play)
-            MusicControl(Command::PLAY);
+        if (IsCurrentTrackUnboundPlaceholder())
+        {
+            // 整个播放列表均无可用本地文件时，保持停止且不报文件不存在错误
+            m_file_opend = false;
+            m_playing = PS_STOPED;
+            m_error_state = ES_NO_ERROR;
+            m_current_position.fromInt(0);
+            m_song_length.fromInt(0);
+            m_album_cover.Destroy();
+            m_album_cover_blur.Destroy();
+            m_Lyrics = CLyrics();
+            m_controls.UpdateControlsMetadata(GetCurrentSongInfo());
+            MediaTransControlsLoadThumbnailDefaultImage();
+        }
+        else
+        {
+            MusicControl(Command::OPEN);
+            MusicControl(Command::SEEK);
+            // 这行判断描述如下：m_current_song_tmp被找到时以m_current_song_playing_tmp为准，覆盖其他设置
+            // 没有找到m_current_song_tmp则当(theApp.m_play_setting_data.auto_play_when_start || m_thread_info.play)为true时播放
+            if ((theApp.m_play_setting_data.auto_play_when_start && !tmp_find) || m_thread_info.play)
+                MusicControl(Command::PLAY);
+        }
     }
     else
     {
@@ -599,7 +612,9 @@ void CPlayer::MusicControl(Command command, int volume_step)
         MediaTransControlsLoadThumbnailDefaultImage();
         break;
     case Command::STOP:
-        if (GetCurrentSongInfo().is_cue && GetCurrentSongInfo().start_pos > 0)
+    {
+        SongInfo resolved_stop = COnlineTrackManager::GetInstance().ResolveForPlayback(GetCurrentSongInfo());
+        if (resolved_stop.is_cue && resolved_stop.start_pos > 0)
         {
             SeekTo(0);
             m_pCore->Pause();
@@ -613,7 +628,8 @@ void CPlayer::MusicControl(Command command, int volume_step)
         memset(m_spectral_data, 0, sizeof(m_spectral_data));        //停止时清除频谱分析的数据
         m_controls.UpdateControls(PlaybackStatus::Stopped);
         MediaTransControlsLoadThumbnailDefaultImage();
-        break;
+    }
+    break;
     case Command::FF:       //快进
         GetPlayerCoreCurrentPosition();     //获取当前位置（毫秒）
         m_current_position += 5000;     //每次快进5000毫秒
@@ -670,7 +686,8 @@ bool CPlayer::SongIsOver() const
     {
         if (m_pCore->SongIsOver())
             return true;
-        if (GetCurrentSongInfo().is_cue || IsMciCore())
+        SongInfo resolved = COnlineTrackManager::GetInstance().ResolveForPlayback(GetCurrentSongInfo());
+        if (resolved.is_cue || IsMciCore())
             return (m_playing == PS_PLAYING && m_current_position >= m_song_length && m_current_position.toInt() != 0);
     }
     return false;
@@ -681,9 +698,13 @@ void CPlayer::GetPlayerCoreCurrentPosition()
     if (m_player_core_inited && m_pCore != nullptr)
     {
         int current_position_int = m_pCore->GetCurPosition();
-        if (!IsPlaylistEmpty() && GetCurrentSongInfo().is_cue)
+        if (!IsPlaylistEmpty())
         {
-            current_position_int -= GetCurrentSongInfo().start_pos.toInt();
+            SongInfo resolved = COnlineTrackManager::GetInstance().ResolveForPlayback(GetCurrentSongInfo());
+            if (resolved.is_cue)
+            {
+                current_position_int -= resolved.start_pos.toInt();
+            }
         }
         m_current_position.fromInt(current_position_int);
     }
@@ -778,6 +799,20 @@ bool CPlayer::PlayTrack(int song_track, bool auto_next)
             && COnlineTrackManager::GetInstance().IsUnboundPlaceholder(m_playlist[idx].file_path);
     };
 
+    auto pop_next_playable_from_queue = [this, &is_track_unbound](int& out_track) -> bool {
+        while (!m_next_tracks.empty())
+        {
+            int candidate = m_next_tracks.front();
+            m_next_tracks.pop_front();
+            if (candidate >= 0 && candidate < GetSongNum() && !is_track_unbound(candidate))
+            {
+                out_track = candidate;
+                return true;
+            }
+        }
+        return false;
+    };
+
     // 直接请求播放一个未绑定本地文件的占位曲目时，不中断当前播放
     if (requested_track >= 0 && is_track_unbound(requested_track))
     {
@@ -796,11 +831,7 @@ bool CPlayer::PlayTrack(int song_track, bool auto_next)
 
         if (song_track == NEXT)     //播放下一曲
         {
-            if (!m_next_tracks.empty()) {
-                song_track = m_next_tracks.front();
-                m_next_tracks.pop_front();
-            }
-            else
+            if (!pop_next_playable_from_queue(song_track))
             {
                 song_track = m_index + 1;
             }
@@ -818,11 +849,7 @@ bool CPlayer::PlayTrack(int song_track, bool auto_next)
         {
             if (song_track == NEXT)
             {
-                if (!m_next_tracks.empty()) {
-                    song_track = m_next_tracks.front();
-                    m_next_tracks.pop_front();
-                }
-                else
+                if (!pop_next_playable_from_queue(song_track))
                 {
                     m_shuffle_index = GetNextShuffleIdx();
                     if (m_shuffle_index == 0 && m_is_shuffle_list_played || m_shuffle_list.empty())
@@ -854,32 +881,62 @@ bool CPlayer::PlayTrack(int song_track, bool auto_next)
     case RM_PLAY_RANDOM:        //随机播放
         if (song_track == NEXT)
         {
-            if (!m_next_tracks.empty()) {
-                song_track = m_next_tracks.front();
-                m_next_tracks.pop_front();
-            }
-            else
+            if (!pop_next_playable_from_queue(song_track))
             {
-                if (GetSongNum() > 1)
+                std::vector<int> playable_indices;
+                int total = GetSongNum();
+                playable_indices.reserve(total);
+                for (int i = 0; i < total; ++i)
                 {
-                    song_track = CCommon::Random(0, GetSongNum());
+                    if (!is_track_unbound(i))
+                        playable_indices.push_back(i);
+                }
+                if (playable_indices.empty())
+                {
+                    stop = true;
+                }
+                else if (playable_indices.size() == 1)
+                {
+                    song_track = playable_indices.front();
                 }
                 else
                 {
-                    song_track = 0;      //只有一首歌
+                    // 尽量避免随机切歌抽到当前正在播放的同一首歌
+                    int pick = playable_indices[CCommon::Random(0, static_cast<int>(playable_indices.size()))];
+                    if (pick == m_index)
+                    {
+                        for (int idx : playable_indices)
+                        {
+                            if (idx != m_index)
+                            {
+                                pick = idx;
+                                break;
+                            }
+                        }
+                    }
+                    song_track = pick;
                 }
             }
-            m_random_list.push_back(song_track);    //保存随机播放过的曲目
+            if (!stop)
+                m_random_list.push_back(song_track);    //保存随机播放过的曲目
         }
         else if (song_track == PREVIOUS)        //回溯上一个随机播放曲目
         {
-            if (m_random_list.size() >= 2)
+            bool found_prev = false;
+            while (m_random_list.size() >= 2)
             {
                 if (m_index == m_random_list.back())
                     m_random_list.pop_back();
-                song_track = m_random_list.back();
+                int candidate = m_random_list.back();
+                if (candidate >= 0 && candidate < GetSongNum() && !is_track_unbound(candidate))
+                {
+                    song_track = candidate;
+                    found_prev = true;
+                    break;
+                }
+                m_random_list.pop_back();
             }
-            else
+            if (!found_prev)
                 stop = true;
         }
         else if (song_track >= 0 && song_track < GetSongNum() && song_track != m_index)     //手动指定歌曲时
@@ -893,12 +950,9 @@ bool CPlayer::PlayTrack(int song_track, bool auto_next)
         {
             if (song_track == NEXT)
             {
-                if (!m_next_tracks.empty()) {
-                    song_track = m_next_tracks.front();
-                    m_next_tracks.pop_front();
-                }
-                else { 
-                    song_track = m_index; 
+                if (!pop_next_playable_from_queue(song_track))
+                {
+                    song_track = m_index;
                 }
             }
             else if (song_track == PREVIOUS)
@@ -911,9 +965,12 @@ bool CPlayer::PlayTrack(int song_track, bool auto_next)
         break;
 
     case RM_LOOP_PLAYLIST:      //列表循环
-        if (!m_next_tracks.empty()) {
-            song_track = m_next_tracks.front();
-            m_next_tracks.pop_front();
+        if (song_track == NEXT)
+        {
+            if (!pop_next_playable_from_queue(song_track))
+            {
+                LoopPlaylist(song_track);
+            }
         }
         else
         {
@@ -943,82 +1000,42 @@ bool CPlayer::PlayTrack(int song_track, bool auto_next)
         if (m_repeat_mode == RM_PLAY_SHUFFLE && !m_shuffle_list.empty())
         {
             int attempts = 0;
-            while (attempts < static_cast<int>(m_shuffle_list.size()) && is_track_unbound(song_track))
+            while (attempts < static_cast<int>(m_shuffle_list.size()) && (song_track < 0 || song_track >= total || is_track_unbound(song_track)))
             {
                 m_shuffle_index = (requested_track == PREVIOUS) ? GetPrevShuffleIdx() : GetNextShuffleIdx();
+                if (requested_track == NEXT && m_shuffle_index == 0 && m_is_shuffle_list_played)
+                {
+                    InitShuffleList();
+                    if (m_shuffle_list.empty())
+                        break;
+                    m_is_shuffle_list_played = true;
+                }
                 song_track = m_shuffle_list[m_shuffle_index];
                 ++attempts;
             }
-            if (is_track_unbound(song_track))
+            if (song_track < 0 || song_track >= total || is_track_unbound(song_track))
                 stop = true;
-        }
-        else if (m_repeat_mode == RM_PLAY_RANDOM && requested_track == NEXT && is_track_unbound(song_track))
-        {
-            std::vector<int> playable_indices;
-            playable_indices.reserve(total);
-            for (int i = 0; i < total; ++i)
-            {
-                if (!is_track_unbound(i))
-                    playable_indices.push_back(i);
-            }
-            if (playable_indices.empty())
-            {
-                stop = true;
-            }
-            else
-            {
-                song_track = playable_indices[CCommon::Random(0, static_cast<int>(playable_indices.size()))];
-                if (!m_random_list.empty())
-                    m_random_list.back() = song_track;
-            }
         }
         else if (m_repeat_mode == RM_PLAY_ORDER)
         {
-            while (song_track >= 0 && song_track < total && is_track_unbound(song_track))
-            {
-                song_track += step;
-            }
-            if (song_track < 0 || song_track >= total)
-            {
-                if (auto_next)
-                {
-                    stop = true;
-                }
-                else
-                {
-                    // 手动切歌越界时，回绕到首/尾可播放曲目
-                    int found = -1;
-                    for (int k = 0; k < total; ++k)
-                    {
-                        int idx = (step > 0) ? k : (total - 1 - k);
-                        if (!is_track_unbound(idx))
-                        {
-                            found = idx;
-                            break;
-                        }
-                    }
-                    if (found >= 0)
-                        song_track = found;
-                    else
-                        stop = true;
-                }
-            }
+            int found = FindPlayableTrackIndex(song_track, step, !auto_next);
+            if (found >= 0)
+                song_track = found;
+            else
+                stop = true;
         }
-        else
+        else if (m_repeat_mode != RM_PLAY_RANDOM)
         {
-            // 列表循环、手动切歌的循环场景等
-            int attempts = 0;
-            while (attempts < total && (song_track < 0 || song_track >= total || is_track_unbound(song_track)))
-            {
-                if (song_track < 0)
-                    song_track = total - 1;
-                else if (song_track >= total)
-                    song_track = 0;
-                else
-                    song_track = (song_track + step + total) % total;
-                ++attempts;
-            }
-            if (song_track < 0 || song_track >= total || is_track_unbound(song_track))
+            // 列表循环、单曲循环/单曲播放手动切歌等场景：自动循环跳过未绑定占位曲目
+            int start = song_track;
+            if (start < 0)
+                start = total - 1;
+            else if (start >= total)
+                start = 0;
+            int found = FindPlayableTrackIndex(start, step, true);
+            if (found >= 0)
+                song_track = found;
+            else
                 stop = true;
         }
     }
@@ -1033,7 +1050,11 @@ bool CPlayer::PlayTrack(int song_track, bool auto_next)
         stop = true;
 
     if (stop)
+    {
         MusicControl(Command::STOP);
+        if (IsCurrentTrackUnboundPlaceholder())
+            MusicControl(Command::CLOSE);
+    }
     else
     {
         m_current_position.fromInt(0);      //关闭前将当前播放位置清零
@@ -1051,6 +1072,90 @@ bool CPlayer::PlayTrack(int song_track, bool auto_next)
     if(!auto_next)
         CPlayer::GetInstance().GetPlayStatusMutex().unlock();
     return true;
+}
+
+int CPlayer::FindPlayableTrackIndex(int start_index, int step, bool wrap) const
+{
+    int total = GetSongNum();
+    if (total <= 0)
+        return -1;
+    if (step == 0)
+        step = 1;
+    else
+        step = (step > 0) ? 1 : -1;
+
+    if (!wrap)
+    {
+        int idx = start_index;
+        while (idx >= 0 && idx < total)
+        {
+            if (COnlineTrackManager::GetInstance().IsSongPlayable(m_playlist[idx]))
+                return idx;
+            idx += step;
+        }
+        return -1;
+    }
+
+    int idx = start_index % total;
+    if (idx < 0)
+        idx += total;
+    for (int i = 0; i < total; ++i)
+    {
+        if (COnlineTrackManager::GetInstance().IsSongPlayable(m_playlist[idx]))
+            return idx;
+        idx = (idx + step + total) % total;
+    }
+    return -1;
+}
+
+bool CPlayer::IsCurrentTrackUnboundPlaceholder() const
+{
+    if (m_index < 0 || m_index >= GetSongNum())
+        return false;
+    return COnlineTrackManager::GetInstance().IsUnboundPlaceholder(m_playlist[m_index].file_path);
+}
+
+bool CPlayer::PlayFirstPlayableIfNeeded()
+{
+    if (IsPlaylistEmpty())
+        return false;
+
+    if (IsCurrentTrackUnboundPlaceholder())
+    {
+        int total = GetSongNum();
+        int start = (m_index + 1) % total;
+        int playable_idx = FindPlayableTrackIndex(start, 1, true);
+        if (playable_idx < 0)
+            return false;
+
+        m_current_position.fromInt(0);
+        MusicControl(Command::CLOSE);
+        m_index = playable_idx;
+        MusicControl(Command::OPEN);
+        if (COnlineTrackManager::GetInstance().ResolveForPlayback(GetCurrentSongInfo()).is_cue)
+            SeekTo(0);
+        MusicControl(Command::PLAY);
+        GetPlayerCoreCurrentPosition();
+        AfterSetTrack();
+        SaveConfig();
+        SaveRecentInfoToFiles(false);
+        return true;
+    }
+
+    if (!IsFileOpened())
+    {
+        MusicControl(Command::OPEN);
+        if (!IsFileOpened())
+            return false;
+        if (COnlineTrackManager::GetInstance().ResolveForPlayback(GetCurrentSongInfo()).is_cue)
+            SeekTo(0);
+        MusicControl(Command::PLAY);
+        GetPlayerCoreCurrentPosition();
+        AfterSetTrack();
+        return true;
+    }
+
+    return false;
 }
 
 bool CPlayer::PlayAfterCurrentTrack(const std::vector<int>& tracks_to_play)
@@ -1894,12 +1999,28 @@ void CPlayer::AfterRemoveSong(bool is_current)
             bool play{ IsPlaying() };
             m_current_position.fromInt(0);      //关闭前将当前播放位置清零
             MusicControl(Command::CLOSE);
-            MusicControl(Command::OPEN);
-            if (GetCurrentSongInfo().is_cue)
-                SeekTo(0);
-            if (play)
-                MusicControl(Command::PLAY);
-            GetPlayerCoreCurrentPosition();
+            if (IsCurrentTrackUnboundPlaceholder())
+            {
+                int playable_idx = FindPlayableTrackIndex(m_index, 1, true);
+                if (playable_idx >= 0)
+                    m_index = playable_idx;
+            }
+            if (!IsCurrentTrackUnboundPlaceholder())
+            {
+                MusicControl(Command::OPEN);
+                if (COnlineTrackManager::GetInstance().ResolveForPlayback(GetCurrentSongInfo()).is_cue)
+                    SeekTo(0);
+                if (play)
+                    MusicControl(Command::PLAY);
+                GetPlayerCoreCurrentPosition();
+            }
+            else
+            {
+                m_file_opend = false;
+                m_playing = PS_STOPED;
+                m_error_state = ES_NO_ERROR;
+                m_song_length.fromInt(0);
+            }
         }
     }
     // 重新统计列表总时长
@@ -1973,16 +2094,25 @@ int CPlayer::RemoveSameSongs()
     if (m_loading) return 0;                                    // 播放列表载入中返回
     if (!GetPlayStatusMutex().try_lock_for(std::chrono::milliseconds(1000))) return 0;  // 取得播放状态锁失败返回
 
+    auto& online_mgr = COnlineTrackManager::GetInstance();
     int removed = 0;
     for (int i = 0; i < GetSongNum(); i++)
     {
         for (int j = i + 1; j < GetSongNum(); j++)
         {
-            if (m_playlist[i] == m_playlist[j])
+            bool exact_same = (m_playlist[i] == m_playlist[j]);
+            bool logical_same = !exact_same && online_mgr.IsBoundPlaceholderMatchingLocal(m_playlist[i], m_playlist[j]);
+            if (exact_same || logical_same)
             {
+                // 若 i 是普通本地条目而 j 是对应已绑定云端占位曲目，则保留云端占位曲目身份
+                if (logical_same && !COnlineTrackManager::IsOnlinePlaceholderUri(m_playlist[i].file_path)
+                    && COnlineTrackManager::IsOnlinePlaceholderUri(m_playlist[j].file_path))
+                {
+                    m_playlist[i] = m_playlist[j];
+                }
                 if (j == m_index)
                     m_index = i;
-                else if (j > m_index)
+                else if (j < m_index)
                     --m_index;
                 m_playlist.erase(m_playlist.begin() + j);
                 ++removed;
@@ -1993,6 +2123,21 @@ int CPlayer::RemoveSameSongs()
 
     if (removed)
         AfterRemoveSong(false); // 移除重复歌曲时m_index总是能够保持指向相同歌曲（虽然本身值可能改变）所以参数总为false
+
+    GetPlayStatusMutex().unlock();
+    return removed;
+}
+
+int CPlayer::DeduplicateBoundLocalInCurrentPlaylist()
+{
+    if (GetSongNum() < 2) return 0;
+    if (m_playlist_mode != PM_PLAYLIST) return 0;
+    if (m_loading) return 0;
+    if (!GetPlayStatusMutex().try_lock_for(std::chrono::milliseconds(1000))) return 0;
+
+    int removed = COnlineTrackManager::GetInstance().DeduplicateBoundLocalSongs(m_playlist, &m_index);
+    if (removed > 0)
+        AfterRemoveSong(false);
 
     GetPlayStatusMutex().unlock();
     return removed;
@@ -2168,9 +2313,10 @@ void CPlayer::SeekTo(int position)
     if (position > m_song_length.toInt())
         position = m_song_length.toInt();
     m_current_position.fromInt(position);
-    if (m_playlist[m_index].is_cue)
+    SongInfo resolved = COnlineTrackManager::GetInstance().ResolveForPlayback(GetCurrentSongInfo());
+    if (resolved.is_cue)
     {
-        position += m_playlist[m_index].start_pos.toInt();
+        position += resolved.start_pos.toInt();
     }
     m_pCore->SetCurPosition(position);
     GetPlayerCoreError(L"SetCurPosition");

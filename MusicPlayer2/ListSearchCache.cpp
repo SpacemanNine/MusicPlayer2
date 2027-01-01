@@ -21,7 +21,7 @@ bool CListSearchCache::reload()
     {
         for (size_t i{}; i < m_list_cache.size(); ++i)
         {
-            if (theApp.m_chinese_pingyin_res.IsStringMatchWithPingyin(m_ui_search_str, m_list_cache.at(i).GetDisplayName()))
+            if (theApp.m_chinese_pingyin_res.IsStringMatchWithPingyin(m_ui_search_str, m_list_cache.at(i).GetDisplayNameWithTag()))
                 m_ui_search_result.push_back(i);
         }
         auto iter = std::find(m_ui_search_result.begin(), m_ui_search_result.end(), m_list_cache.playing_index());

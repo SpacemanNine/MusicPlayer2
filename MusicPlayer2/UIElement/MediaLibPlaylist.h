@@ -32,6 +32,8 @@ namespace UiElement
         int GetColumnWidth(int col, int total_width) override;
         virtual bool IsHighlightRow(int row) override;
         virtual int GetColumnScrollTextWhenSelected() override;
+        virtual IconMgr::IconType GetIcon(int row) override;
+        virtual bool HasIcon() override;
         virtual CMenu* GetContextMenu(bool item_selected) override;
         virtual void OnDoubleClicked() override;
         virtual int GetHoverButtonCount(int row) override;

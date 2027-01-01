@@ -285,6 +285,14 @@ public:
     // 播放指定序号的歌曲，如果是播放结束自动播放下一曲（主定时器），则auto_next为true（其他情况不能为true）
     // auto_next为false时返回false说明没能取得播放状态锁，应当给出稍后再试的提示
     bool PlayTrack(int song_track, bool auto_next = false);
+    // 查找从 start_index 开始沿 step 方向的首个可播放曲目（自动跳过未绑定本地文件的在线占位曲目）
+    int FindPlayableTrackIndex(int start_index, int step = 1, bool wrap = true) const;
+    bool IsCurrentTrackUnboundPlaceholder() const;
+    // 调用前需持有 GetPlayStatusMutex()；若当前曲目是未绑定占位曲目则自动跳至首个可播放曲目并播放，
+    // 若当前曲目可播放但流尚未打开则先 OPEN 再 PLAY。返回 true 表示已开始播放。
+    bool PlayFirstPlayableIfNeeded();
+    // 移除当前播放列表中已被已绑定云端占位曲目覆盖的冗余本地条目（仅修改播放列表，不删磁盘文件）
+    int DeduplicateBoundLocalInCurrentPlaylist();
     // 设置指定序号歌曲为下一首播放的歌曲，无效的index会被忽略
     bool PlayAfterCurrentTrack(const std::vector<int>& tracks_to_play);
     // 设置指定SongInfo为下一首播放的歌曲，不存在于m_playlist的条目会被忽略

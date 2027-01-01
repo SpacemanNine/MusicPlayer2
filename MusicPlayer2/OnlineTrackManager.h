@@ -83,6 +83,14 @@ public:
     SongInfo ResolveForPlayback(const SongInfo& song) const;
     std::wstring ResolveFilePath(const std::wstring& path) const;
 
+    // 跨占位/本地逻辑去重辅助（同一首本地音频若已被某个占位曲目绑定，则避免再混入重复的本地条目）
+    static std::wstring NormalizeLocalPathForCompare(const std::wstring& path);
+    static std::wstring MakeLocalTrackKey(const std::wstring& norm_path, int cue_track);
+    bool GetBoundLocalKey(const std::wstring& uri, std::wstring& out_norm_path, int& out_cue_track) const;
+    static bool GetPlainLocalKey(const SongInfo& song, std::wstring& out_norm_path, int& out_cue_track);
+    bool IsBoundPlaceholderMatchingLocal(const SongInfo& a, const SongInfo& b) const;
+    int DeduplicateBoundLocalSongs(std::vector<SongInfo>& songs, int* cur_index = nullptr) const;
+
     // 用在线元数据和本地绑定信息补全播放列表项（保持 file_path 为虚拟 URI 不变）
     void EnrichSongInfo(SongInfo& song) const;
     void EnrichPlaylistSongs(std::vector<SongInfo>& songs) const;

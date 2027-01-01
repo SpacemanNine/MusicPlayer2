@@ -78,6 +78,8 @@ struct ListItem
     // LT_PLAYLIST返回文件名并处理特殊播放列表的名称转换“[默认]”、“[我喜欢的音乐]”
     // LT_MEDIA_LIB返回项目名“path”并在需要时转换特殊情况“<未知艺术家>”、“<其他>”等
     wstring GetDisplayName() const;
+    // 与 GetDisplayName 类似，但对已同步的云端歌单附加云端标识（仅用于列表/菜单展示，不用于构造文件名）
+    wstring GetDisplayNameWithTag() const;
     // 在媒体库查询此项目上次播放曲目的SongKey，返回其用于显示的名称
     // 效率不太好，如需用于自绘UI需要在CListCache加一层缓存
     wstring GetLastTrackDisplayName() const;

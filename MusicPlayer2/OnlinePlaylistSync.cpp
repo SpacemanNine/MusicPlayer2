@@ -661,6 +661,27 @@ bool COnlinePlaylistSyncMgr::IsSyncedPlaylist(const std::wstring& local_playlist
     return FindSyncedPlaylistByLocalPath(local_playlist_path, dummy);
 }
 
+bool COnlinePlaylistSyncMgr::RenameSyncedPlaylist(const std::wstring& old_local_path, const std::wstring& new_local_path)
+{
+    if (old_local_path.empty() || new_local_path.empty())
+        return false;
+    bool changed = false;
+    {
+        std::unique_lock<std::shared_mutex> lock(m_mutex);
+        for (auto& cfg : m_synced_playlists)
+        {
+            if (EqualsNoCase(ResolveLocalPlaylistPath(cfg), old_local_path) || EqualsNoCase(cfg.local_playlist_path, old_local_path))
+            {
+                cfg.local_playlist_path = new_local_path;
+                changed = true;
+            }
+        }
+    }
+    if (changed)
+        Save();
+    return changed;
+}
+
 void COnlinePlaylistSyncMgr::UpsertSyncedConfig(const SyncedPlaylistConfig& cfg)
 {
     {
@@ -822,14 +843,15 @@ std::vector<SongInfo> COnlinePlaylistSyncMgr::MergeSyncedPlaylist(
         else
         {
             preserved_non_synced_songs.push_back(song);
-            stats.preserved_local_count++;
         }
     }
 
-    // 2. 按云端最新顺序构建占位曲目（去重）
+    // 2. 按云端最新顺序构建占位曲目（去重）并记录已绑定占位曲目覆盖的本地音频 key
+    auto& online_mgr = COnlineTrackManager::GetInstance();
     std::vector<SongInfo> merged;
     merged.reserve(remote_tracks.size() + preserved_non_synced_songs.size());
     std::unordered_set<std::wstring> remote_uris_seen;
+    std::unordered_set<std::wstring> bound_local_keys;
 
     for (const auto& meta : remote_tracks)
     {
@@ -843,6 +865,13 @@ std::vector<SongInfo> COnlinePlaylistSyncMgr::MergeSyncedPlaylist(
         else
             stats.added_count++;
 
+        std::wstring bound_path;
+        int bound_cue = 0;
+        if (online_mgr.GetBoundLocalKey(uri, bound_path, bound_cue))
+        {
+            bound_local_keys.insert(COnlineTrackManager::MakeLocalTrackKey(bound_path, bound_cue));
+        }
+
         SongInfo placeholder = MakePlaceholderSongFromMeta(meta, p);
         merged.push_back(std::move(placeholder));
     }
@@ -854,10 +883,18 @@ std::vector<SongInfo> COnlinePlaylistSyncMgr::MergeSyncedPlaylist(
             stats.removed_placeholder_count++;
     }
 
-    // 4. 保留用户在同步歌单里手动混入的本地曲目
+    // 4. 保留用户在同步歌单里手动混入的本地曲目（若已被云端占位曲目绑定则自动去重）
     for (auto& local_song : preserved_non_synced_songs)
     {
+        std::wstring local_path;
+        int local_cue = 0;
+        if (COnlineTrackManager::GetPlainLocalKey(local_song, local_path, local_cue))
+        {
+            if (bound_local_keys.count(COnlineTrackManager::MakeLocalTrackKey(local_path, local_cue)) > 0)
+                continue;
+        }
         merged.push_back(std::move(local_song));
+        stats.preserved_local_count++;
     }
 
     return merged;

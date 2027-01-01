@@ -45,9 +45,10 @@ void CAddToPlaylistDlg::ShowList()
 {
     m_playlist_list_ctrl.DeleteAllItems();
     auto& data_list{ m_searched ? m_search_result : m_list };
-    for (const auto& item : data_list)
+    for (size_t i{}; i < data_list.size(); ++i)
     {
-        m_playlist_list_ctrl.AddString(item.c_str());
+        m_playlist_list_ctrl.AddString(data_list[i].display_name.c_str());
+        m_playlist_list_ctrl.SetItemIcon(static_cast<int>(i), theApp.m_icon_mgr.GetHICON(data_list[i].icon, IconMgr::IS_OutlinedDark, IconMgr::IconSize::IS_DPI_16));
     }
 }
 
@@ -84,7 +85,13 @@ BOOL CAddToPlaylistDlg::OnInitDialog()
     CListCache list_cache(CListCache::SubsetType::ST_PLAYLIST_NO_SPEC);
     list_cache.reload();
     for (size_t i{}; i < list_cache.size(); ++i)
-        m_list.push_back(list_cache.at(i).GetDisplayName());
+    {
+        PlaylistItemInfo item;
+        item.raw_name = list_cache.at(i).GetDisplayName();
+        item.display_name = list_cache.at(i).GetDisplayNameWithTag();
+        item.icon = list_cache.at(i).GetTypeIcon();
+        m_list.push_back(std::move(item));
+    }
     ShowList();
     return TRUE;  // return TRUE unless you set the focus to a control
                   // 异常: OCX 属性页应返回 FALSE
@@ -95,7 +102,11 @@ void CAddToPlaylistDlg::OnOK()
 {
     // TODO: 在此添加专用代码和/或调用基类
     int index = m_playlist_list_ctrl.GetCurSel();
-    m_playlist_selected = m_playlist_list_ctrl.GetItemText(index);
+    auto& data_list{ m_searched ? m_search_result : m_list };
+    if (index >= 0 && index < static_cast<int>(data_list.size()))
+        m_playlist_selected = data_list[index].raw_name;
+    else
+        m_playlist_selected.clear();
 
     CBaseDialog::OnOK();
 }
@@ -105,7 +116,11 @@ void CAddToPlaylistDlg::OnNMDblclkList1(NMHDR *pNMHDR, LRESULT *pResult)
 {
     LPNMITEMACTIVATE pNMItemActivate = reinterpret_cast<LPNMITEMACTIVATE>(pNMHDR);
     // TODO: 在此添加控件通知处理程序代码
-    m_playlist_selected = m_playlist_list_ctrl.GetItemText(pNMItemActivate->iItem);
+    auto& data_list{ m_searched ? m_search_result : m_list };
+    if (pNMItemActivate->iItem >= 0 && pNMItemActivate->iItem < static_cast<int>(data_list.size()))
+        m_playlist_selected = data_list[pNMItemActivate->iItem].raw_name;
+    else
+        m_playlist_selected.clear();
     CBaseDialog::OnOK();
 
     *pResult = 0;
@@ -147,11 +162,11 @@ afx_msg LRESULT CAddToPlaylistDlg::OnSearchEditBtnClicked(WPARAM wParam, LPARAM 
 void CAddToPlaylistDlg::QuickSearch(const wstring& key_word)
 {
     m_search_result.clear();
-    for (const auto& str : m_list)
+    for (const auto& item : m_list)
     {
-        if (theApp.m_chinese_pingyin_res.IsStringMatchWithPingyin(key_word, str))
+        if (theApp.m_chinese_pingyin_res.IsStringMatchWithPingyin(key_word, item.display_name))
         {
-            m_search_result.push_back(str);
+            m_search_result.push_back(item);
         }
     }
 }

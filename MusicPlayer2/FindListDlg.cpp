@@ -66,7 +66,7 @@ void CFindListDlg::AddListCacheData(const CListCache& list_cache)
     {
         CListCtrlEx::RowData row_data;
         const auto& list_data = list_cache.at(i);
-        row_data[COL_NAME] = list_data.GetDisplayName();
+        row_data[COL_NAME] = list_data.GetDisplayNameWithTag();
         row_data[COL_TRACK_NUM] = std::to_wstring(list_data.total_num);
         m_list_data.push_back(std::move(row_data));
         FindListItem list_item;

@@ -5,6 +5,8 @@
 #include "SongDataManager.h"
 #include "OnlineTrackManager.h"
 #include "TinyXml2Helper.h"
+#include <unordered_map>
+#include <unordered_set>
 
 const vector<wstring> CPlaylistFile::m_surpported_playlist{ PLAYLIST_EXTENSION_2, L"m3u", L"m3u8", L"wpl", L"ttpl"};
 
@@ -147,17 +149,94 @@ const vector<SongInfo>& CPlaylistFile::GetPlaylist() const
 
 int CPlaylistFile::AddSongsToPlaylist(const vector<SongInfo>& songs, bool insert_begin)
 {
-    int added{};
+    auto& online_mgr = COnlineTrackManager::GetInstance();
+
+    // 预索引当前列表，避免批量添加整个文件夹时出现 O(N*M) 卡顿
+    std::unordered_set<std::wstring> exact_keys;
+    std::unordered_set<std::wstring> bound_local_keys;
+    std::unordered_map<std::wstring, size_t> plain_local_key_to_idx;
+
+    auto make_exact_key = [](const SongInfo& s) -> std::wstring {
+        std::wstring path_norm = COnlineTrackManager::IsOnlinePlaceholderUri(s.file_path)
+            ? s.file_path
+            : COnlineTrackManager::NormalizeLocalPathForCompare(s.file_path);
+        return path_norm + L"|" + (s.is_cue ? L"1|" : L"0|") + std::to_wstring(s.is_cue ? s.track : 0);
+    };
+
+    exact_keys.reserve(m_playlist.size() + songs.size());
+    for (size_t i = 0; i < m_playlist.size(); ++i)
+    {
+        const auto& existing = m_playlist[i];
+        exact_keys.insert(make_exact_key(existing));
+
+        std::wstring norm_path;
+        int cue_track = 0;
+        if (online_mgr.GetBoundLocalKey(existing.file_path, norm_path, cue_track))
+        {
+            bound_local_keys.insert(COnlineTrackManager::MakeLocalTrackKey(norm_path, cue_track));
+        }
+        else if (COnlineTrackManager::GetPlainLocalKey(existing, norm_path, cue_track))
+        {
+            std::wstring lk = COnlineTrackManager::MakeLocalTrackKey(norm_path, cue_track);
+            if (plain_local_key_to_idx.find(lk) == plain_local_key_to_idx.end())
+                plain_local_key_to_idx[lk] = i;
+        }
+    }
+
+    int appended{};
+    int upgraded{};
     for (const auto& file : songs)
     {
-        if (std::find(m_playlist.begin(), m_playlist.end(), file) != m_playlist.end())
+        std::wstring ek = make_exact_key(file);
+        if (exact_keys.count(ek) > 0)
             continue;
-        m_playlist.push_back(file);
-        ++added;
+
+        std::wstring norm_path;
+        int cue_track = 0;
+        if (COnlineTrackManager::GetPlainLocalKey(file, norm_path, cue_track))
+        {
+            std::wstring lk = COnlineTrackManager::MakeLocalTrackKey(norm_path, cue_track);
+            // 若该本地音频已被列表中某个云端占位曲目绑定，则跳过，避免重复
+            if (bound_local_keys.count(lk) > 0)
+                continue;
+            exact_keys.insert(ek);
+            plain_local_key_to_idx[lk] = m_playlist.size();
+            m_playlist.push_back(file);
+            ++appended;
+        }
+        else if (online_mgr.GetBoundLocalKey(file.file_path, norm_path, cue_track))
+        {
+            std::wstring lk = COnlineTrackManager::MakeLocalTrackKey(norm_path, cue_track);
+            auto plain_it = plain_local_key_to_idx.find(lk);
+            if (plain_it != plain_local_key_to_idx.end())
+            {
+                // 列表中已有对应的普通本地曲目，原地升级为云端占位曲目并保留其绑定
+                size_t idx = plain_it->second;
+                exact_keys.erase(make_exact_key(m_playlist[idx]));
+                m_playlist[idx] = file;
+                exact_keys.insert(ek);
+                plain_local_key_to_idx.erase(plain_it);
+                bound_local_keys.insert(lk);
+                ++upgraded;
+            }
+            else
+            {
+                exact_keys.insert(ek);
+                bound_local_keys.insert(lk);
+                m_playlist.push_back(file);
+                ++appended;
+            }
+        }
+        else
+        {
+            exact_keys.insert(ek);
+            m_playlist.push_back(file);
+            ++appended;
+        }
     }
-    if (insert_begin)   // 使用循环旋转将新增条目移动到开头而不是直接插入到开头，可对参数songs去重
-        std::rotate(m_playlist.rbegin(), m_playlist.rbegin() + added, m_playlist.rend());
-    return added;
+    if (insert_begin && appended > 0)   // 使用循环旋转将新增条目移动到开头而不是直接插入到开头，可对参数songs去重
+        std::rotate(m_playlist.rbegin(), m_playlist.rbegin() + appended, m_playlist.rend());
+    return appended + upgraded;
 }
 
 void CPlaylistFile::MoveToSongList(vector<SongInfo>& song_list)

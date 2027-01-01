@@ -1690,7 +1690,7 @@ void CMusicPlayerDlg::SetMenuState(CMenu* pMenu)
     pMenu->EnableMenuItem(ID_ADD_TO_DEFAULT_PLAYLIST, MF_BYCOMMAND | (!playing_default_playlist && add_to_valid ? MF_ENABLED : MF_GRAYED));
     bool playing_faourite_playlist = CRecentList::Instance().IsPlayingSpecPlaylist(CRecentList::PT_FAVOURITE);
     pMenu->EnableMenuItem(ID_ADD_TO_MY_FAVOURITE, MF_BYCOMMAND | (!playing_faourite_playlist && add_to_valid ? MF_ENABLED : MF_GRAYED));
-    wstring current_playlist{ m_current_cache.at(0).GetDisplayName() };
+    wstring current_playlist{ m_current_cache.at(0).GetDisplayNameWithTag() };
     for (UINT id = ID_ADD_TO_MY_FAVOURITE + 1; id < ID_ADD_TO_MY_FAVOURITE + ADD_TO_PLAYLIST_MAX_SIZE + 1; id++)
     {
         CString menu_string;
@@ -2005,7 +2005,7 @@ void CMusicPlayerDlg::IniPlaylistPopupMenu()
     for (size_t i{}; i < m_playlist_cache.size(); ++i)
     {
         UINT id = ID_ADD_TO_MY_FAVOURITE + 1 + menu_list.size();
-        menu_list.emplace_back(MenuMgr::MenuItem{ id, IconMgr::IconType::IT_NO_ICON, m_playlist_cache.at(i).GetDisplayName() });
+        menu_list.emplace_back(MenuMgr::MenuItem{ id, m_playlist_cache.at(i).GetTypeIcon(), m_playlist_cache.at(i).GetDisplayNameWithTag() });
         if (menu_list.size() >= ADD_TO_PLAYLIST_MAX_SIZE)
             break;
     }
@@ -2912,7 +2912,27 @@ void CMusicPlayerDlg::OnPlayPause()
     if (CPlayer::GetInstance().m_loading) return;   // 这行大概率能够防止播放列表初始化线程工作时try_lock_for无意义等待
     if (!CPlayer::GetInstance().GetPlayStatusMutex().try_lock_for(std::chrono::milliseconds(1000))) return;
 
-    CPlayer::GetInstance().MusicControl(Command::PLAY_PAUSE);
+    if (!CPlayer::GetInstance().IsPlaying()
+        && (CPlayer::GetInstance().IsCurrentTrackUnboundPlaceholder() || !CPlayer::GetInstance().IsFileOpened()))
+    {
+        if (!CPlayer::GetInstance().PlayFirstPlayableIfNeeded())
+        {
+            if (CPlayer::GetInstance().IsCurrentTrackUnboundPlaceholder())
+            {
+                CPlayerUIBase* ui = GetCurrentUi();
+                if (ui != nullptr)
+                    ui->ShowUiTipInfo(theApp.m_str_table.LoadText(L"MSG_ONLINE_NO_PLAYABLE_TRACK"));
+            }
+            else
+            {
+                CPlayer::GetInstance().MusicControl(Command::PLAY_PAUSE);
+            }
+        }
+    }
+    else
+    {
+        CPlayer::GetInstance().MusicControl(Command::PLAY_PAUSE);
+    }
     if (!CPlayer::GetInstance().IsPlaying())
         DrawInfo();
     UpdatePlayPauseButton();
@@ -2928,7 +2948,26 @@ void CMusicPlayerDlg::OnPlay()
     if (CPlayer::GetInstance().m_loading) return;
     if (!CPlayer::GetInstance().GetPlayStatusMutex().try_lock_for(std::chrono::milliseconds(1000))) return;
 
-    CPlayer::GetInstance().MusicControl(Command::PLAY);
+    if (CPlayer::GetInstance().IsCurrentTrackUnboundPlaceholder() || !CPlayer::GetInstance().IsFileOpened())
+    {
+        if (!CPlayer::GetInstance().PlayFirstPlayableIfNeeded())
+        {
+            if (CPlayer::GetInstance().IsCurrentTrackUnboundPlaceholder())
+            {
+                CPlayerUIBase* ui = GetCurrentUi();
+                if (ui != nullptr)
+                    ui->ShowUiTipInfo(theApp.m_str_table.LoadText(L"MSG_ONLINE_NO_PLAYABLE_TRACK"));
+            }
+            else
+            {
+                CPlayer::GetInstance().MusicControl(Command::PLAY);
+            }
+        }
+    }
+    else
+    {
+        CPlayer::GetInstance().MusicControl(Command::PLAY);
+    }
     UpdatePlayPauseButton();
     m_ui_thread_para.search_box_force_refresh = true;
     m_ui_thread_para.ui_force_refresh = true;
@@ -4557,7 +4596,23 @@ void CMusicPlayerDlg::OnOnlineSyncManage()
                 COnlineMatchPreviewDlg match_dlg(std::move(entries), this);
                 if (match_dlg.DoModal() == IDOK && match_dlg.GetAppliedCount() > 0)
                 {
+                    // 同步歌单若已混入同名本地曲目，绑定后自动去除冗余本地副本（仅移除列表项，不删磁盘文件）
+                    for (const auto& pl_path : synced_paths)
+                    {
+                        if (CPlayer::GetInstance().IsPlaylistMode()
+                            && COnlineTrackManager::NormalizeLocalPathForCompare(pl_path) == COnlineTrackManager::NormalizeLocalPathForCompare(CPlayer::GetInstance().GetPlaylistPath()))
+                            continue;
+                        CPlaylistFile pl_file;
+                        pl_file.LoadFromFile(pl_path);
+                        std::vector<SongInfo> pl_songs;
+                        pl_file.MoveToSongList(pl_songs);
+                        if (COnlineTrackManager::GetInstance().DeduplicateBoundLocalSongs(pl_songs) > 0)
+                        {
+                            CPlaylistFile::SavePlaylistToFile(pl_songs, pl_path, CPlaylistFile::PL_PLAYLIST);
+                        }
+                    }
                     COnlineTrackManager::GetInstance().EnrichPlaylistSongs(CPlayer::GetInstance().GetPlayList());
+                    CPlayer::GetInstance().DeduplicateBoundLocalInCurrentPlaylist();
                     ShowPlayList();
                     CPlayerUIBase* ui = GetCurrentUi();
                     if (ui != nullptr)
@@ -4616,6 +4671,7 @@ void CMusicPlayerDlg::OnOnlineSyncRefresh()
                 if (match_dlg.DoModal() == IDOK && match_dlg.GetAppliedCount() > 0)
                 {
                     COnlineTrackManager::GetInstance().EnrichPlaylistSongs(CPlayer::GetInstance().GetPlayList());
+                    CPlayer::GetInstance().DeduplicateBoundLocalInCurrentPlaylist();
                     ShowPlayList();
                     CPlayerUIBase* ui = GetCurrentUi();
                     if (ui != nullptr)
@@ -4662,6 +4718,7 @@ void CMusicPlayerDlg::OnOnlineAutoMatch()
     if (match_dlg.DoModal() == IDOK && match_dlg.GetAppliedCount() > 0)
     {
         COnlineTrackManager::GetInstance().EnrichPlaylistSongs(CPlayer::GetInstance().GetPlayList());
+        CPlayer::GetInstance().DeduplicateBoundLocalInCurrentPlaylist();
         ShowPlayList();
         CPlayerUIBase* ui = GetCurrentUi();
         if (ui != nullptr)
@@ -7073,7 +7130,7 @@ afx_msg LRESULT CMusicPlayerDlg::OnRecentFolderOrPlaylistChanged(WPARAM wParam, 
     for (size_t i{}; i < m_recent_cache.size(); ++i)
     {
         UINT id = ID_RECENT_FOLDER_PLAYLIST_MENU_START + menu_list.size();
-        menu_list.emplace_back(MenuMgr::MenuItem{ id, m_recent_cache.at(i).GetTypeIcon(), m_recent_cache.at(i).GetDisplayName() });
+        menu_list.emplace_back(MenuMgr::MenuItem{ id, m_recent_cache.at(i).GetTypeIcon(), m_recent_cache.at(i).GetDisplayNameWithTag() });
         if (menu_list.size() >= RECENT_FOLDER_PLAYLIST_MAX_SIZE)
             break;
     }

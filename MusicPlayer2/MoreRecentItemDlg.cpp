@@ -61,10 +61,10 @@ void CMoreRecentItemDlg::ShowList()
     m_search_result.clear();
     for (size_t i{}; i < m_list_cache.size(); ++i)
     {
-        if (m_search_str.empty() || theApp.m_chinese_pingyin_res.IsStringMatchWithPingyin(m_search_str, m_list_cache.at(i).GetDisplayName()))
+        if (m_search_str.empty() || theApp.m_chinese_pingyin_res.IsStringMatchWithPingyin(m_search_str, m_list_cache.at(i).GetDisplayNameWithTag()))
         {
             m_search_result.push_back(i);
-            m_list_ctrl.AddString(m_list_cache.at(i).GetDisplayName().c_str());
+            m_list_ctrl.AddString(m_list_cache.at(i).GetDisplayNameWithTag().c_str());
             m_list_ctrl.SetItemIcon(m_search_result.size() - 1, theApp.m_icon_mgr.GetHICON(m_list_cache.at(i).GetTypeIcon(), IconMgr::IS_OutlinedDark, IconMgr::IconSize::IS_DPI_16));
         }
     }

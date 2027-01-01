@@ -22,11 +22,18 @@ public:
     wstring GetPlaylistSelected() const { return m_playlist_selected; }
 
 protected:
+    struct PlaylistItemInfo
+    {
+        wstring raw_name;
+        wstring display_name;
+        IconMgr::IconType icon{ IconMgr::IconType::IT_Playlist };
+    };
+
     CListBoxEnhanced m_playlist_list_ctrl;
     wstring m_playlist_selected;
     CSearchEditCtrl m_search_edit;
-    vector<wstring> m_list;             //播放列表的列表
-    vector<wstring> m_search_result;    //搜索结果
+    vector<PlaylistItemInfo> m_list;             //播放列表的列表
+    vector<PlaylistItemInfo> m_search_result;    //搜索结果
     bool m_searched{ false };           //是否处于搜索状态
 
 protected:

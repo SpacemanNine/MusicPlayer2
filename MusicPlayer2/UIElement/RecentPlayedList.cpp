@@ -18,7 +18,7 @@ std::wstring UiElement::RecentPlayedList::GetItemText(int row, int col)
     {
         if (col == COL_NAME)
         {
-            return m_list_cache.at(row).GetDisplayName();
+            return m_list_cache.at(row).GetDisplayNameWithTag();
         }
         else if (col == COL_COUNT)
         {

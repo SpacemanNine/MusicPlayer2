@@ -89,6 +89,7 @@ public:
     bool FindSyncedPlaylistByLocalPath(const std::wstring& local_playlist_path, SyncedPlaylistConfig& out_cfg) const;
     bool FindSyncedPlaylistByRemoteId(const std::wstring& platform, const std::wstring& original_id, SyncedPlaylistConfig& out_cfg) const;
     bool IsSyncedPlaylist(const std::wstring& local_playlist_path) const;
+    bool RenameSyncedPlaylist(const std::wstring& old_local_path, const std::wstring& new_local_path);
 
     // 拉取云端歌单列表（created + collected）
     bool FetchRemotePlaylists(std::vector<OnlinePlaylistInfo>& out_list, std::wstring& err_msg, OnlineSyncProgressCallback progress_cb = nullptr);

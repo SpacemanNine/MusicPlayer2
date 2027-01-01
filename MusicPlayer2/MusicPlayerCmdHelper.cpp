@@ -18,6 +18,7 @@
 #include "CRecentList.h"
 #include "SongMultiVersion.h"
 #include "OnlineTrackManager.h"
+#include "OnlinePlaylistSync.h"
 #include "OnlinePlaceholderActionDlg.h"
 
 CMusicPlayerCmdHelper::CMusicPlayerCmdHelper(CWnd* pOwner)
@@ -954,6 +955,7 @@ bool CMusicPlayerCmdHelper::OnRenamePlaylist(const ListItem& list_item)
         CPlayer::GetInstance().SetPlaylistPath(new_path);                       // 更新m_playlist_path变量
         theApp.m_pMainWnd->SendMessage(WM_CUR_PLAYLIST_RENAMED);                // 更新主窗口m_path_edit控件文字
     }
+    COnlinePlaylistSyncMgr::GetInstance().RenameSyncedPlaylist(list_item.path, new_path);
     CRecentList::Instance().RenamePlaylist(list_item, new_path);
     CRecentList::Instance().SaveData();
     return true;
@@ -1328,16 +1330,33 @@ bool CMusicPlayerCmdHelper::BindOnlineTrackWithFileDialog(int track, bool play_a
     if (local_path.empty() || !CCommon::FileExist(local_path))
         return false;
 
-    COnlineTrackManager::GetInstance().SetBinding(song.file_path, local_path, 0, "manual");
+    wstring bound_uri = song.file_path;
+    COnlineTrackManager::GetInstance().SetBinding(bound_uri, local_path, 0, "manual");
     COnlineTrackManager::GetInstance().EnrichSongInfo(song);
+    CPlayer::GetInstance().DeduplicateBoundLocalInCurrentPlaylist();
+
+    // 若去重移除了位于当前项之前的冗余本地条目，重新按 URI 定位待播索引
+    int target_track = track;
+    const auto& cur_pl = CPlayer::GetInstance().GetPlayList();
+    if (target_track < 0 || target_track >= static_cast<int>(cur_pl.size()) || cur_pl[target_track].file_path != bound_uri)
+    {
+        for (int i = 0; i < static_cast<int>(cur_pl.size()); ++i)
+        {
+            if (cur_pl[i].file_path == bound_uri)
+            {
+                target_track = i;
+                break;
+            }
+        }
+    }
 
     CMusicPlayerDlg* pDlg = CMusicPlayerDlg::GetInstance();
     if (pDlg != nullptr)
         pDlg->ShowPlayList();
 
-    if (play_after_bind)
+    if (play_after_bind && target_track >= 0 && target_track < CPlayer::GetInstance().GetSongNum())
     {
-        CPlayer::GetInstance().PlayTrack(track);
+        CPlayer::GetInstance().PlayTrack(target_track);
     }
     return true;
 }

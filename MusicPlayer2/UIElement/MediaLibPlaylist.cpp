@@ -17,7 +17,7 @@ std::wstring UiElement::MediaLibPlaylist::GetItemText(int row, int col)
 {
     if (col == COL_NAME)
     {
-        return m_list_cache.at(row).GetDisplayName();
+        return m_list_cache.at(row).GetDisplayNameWithTag();
     }
     else if (col == COL_COUNT)
     {
@@ -54,6 +54,20 @@ bool UiElement::MediaLibPlaylist::IsHighlightRow(int row)
 int UiElement::MediaLibPlaylist::GetColumnScrollTextWhenSelected()
 {
     return COL_NAME;
+}
+
+IconMgr::IconType UiElement::MediaLibPlaylist::GetIcon(int row)
+{
+    if (row >= 0 && row < GetRowCount())
+    {
+        return m_list_cache.at(row).GetTypeIcon();
+    }
+    return IconMgr::IT_NO_ICON;
+}
+
+bool UiElement::MediaLibPlaylist::HasIcon()
+{
+    return true;
 }
 
 CMenu* UiElement::MediaLibPlaylist::GetContextMenu(bool item_selected)

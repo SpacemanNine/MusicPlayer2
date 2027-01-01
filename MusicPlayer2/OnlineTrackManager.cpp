@@ -504,6 +504,132 @@ std::wstring COnlineTrackManager::ResolveFilePath(const std::wstring& path) cons
     return path;
 }
 
+std::wstring COnlineTrackManager::NormalizeLocalPathForCompare(const std::wstring& path)
+{
+    std::wstring out = path;
+    for (wchar_t& ch : out)
+    {
+        if (ch == L'/')
+            ch = L'\\';
+        else
+            ch = static_cast<wchar_t>(towlower(ch));
+    }
+    while (!out.empty() && (out.back() == L' ' || out.back() == L'\t'))
+        out.pop_back();
+    return out;
+}
+
+std::wstring COnlineTrackManager::MakeLocalTrackKey(const std::wstring& norm_path, int cue_track)
+{
+    return norm_path + L"|" + std::to_wstring(cue_track > 0 ? cue_track : 0);
+}
+
+bool COnlineTrackManager::GetBoundLocalKey(const std::wstring& uri, std::wstring& out_norm_path, int& out_cue_track) const
+{
+    out_norm_path.clear();
+    out_cue_track = 0;
+    if (!IsOnlinePlaceholderUri(uri))
+        return false;
+    OnlineTrackBinding binding;
+    if (!GetBinding(uri, binding) || binding.local_path.empty())
+        return false;
+    out_norm_path = NormalizeLocalPathForCompare(binding.local_path);
+    out_cue_track = binding.cue_track > 0 ? binding.cue_track : 0;
+    return !out_norm_path.empty();
+}
+
+bool COnlineTrackManager::GetPlainLocalKey(const SongInfo& song, std::wstring& out_norm_path, int& out_cue_track)
+{
+    out_norm_path.clear();
+    out_cue_track = 0;
+    if (song.file_path.empty() || IsOnlinePlaceholderUri(song.file_path) || CCommon::IsURL(song.file_path))
+        return false;
+    out_norm_path = NormalizeLocalPathForCompare(song.file_path);
+    out_cue_track = song.is_cue ? song.track : 0;
+    return !out_norm_path.empty();
+}
+
+bool COnlineTrackManager::IsBoundPlaceholderMatchingLocal(const SongInfo& a, const SongInfo& b) const
+{
+    bool a_online = IsOnlinePlaceholderUri(a.file_path);
+    bool b_online = IsOnlinePlaceholderUri(b.file_path);
+    if (a_online == b_online)
+        return false;
+
+    const SongInfo& online_song = a_online ? a : b;
+    const SongInfo& local_song = a_online ? b : a;
+
+    std::wstring bound_path, local_path;
+    int bound_cue = 0, local_cue = 0;
+    if (!GetBoundLocalKey(online_song.file_path, bound_path, bound_cue))
+        return false;
+    if (!GetPlainLocalKey(local_song, local_path, local_cue))
+        return false;
+    return bound_path == local_path && bound_cue == local_cue;
+}
+
+int COnlineTrackManager::DeduplicateBoundLocalSongs(std::vector<SongInfo>& songs, int* cur_index) const
+{
+    if (songs.size() < 2)
+        return 0;
+
+    // 收集列表中所有已绑定占位曲目指向的本地音频 key -> 占位曲目在原列表中的位置
+    std::unordered_map<std::wstring, int> bound_local_to_old_idx;
+    for (int i = 0; i < static_cast<int>(songs.size()); ++i)
+    {
+        std::wstring bound_path;
+        int bound_cue = 0;
+        if (GetBoundLocalKey(songs[i].file_path, bound_path, bound_cue))
+        {
+            std::wstring key = MakeLocalTrackKey(bound_path, bound_cue);
+            if (bound_local_to_old_idx.find(key) == bound_local_to_old_idx.end())
+                bound_local_to_old_idx[key] = i;
+        }
+    }
+
+    if (bound_local_to_old_idx.empty())
+        return 0;
+
+    int old_cur = (cur_index != nullptr) ? *cur_index : -1;
+    int redirected_old_cur = old_cur;
+    std::vector<SongInfo> filtered;
+    filtered.reserve(songs.size());
+    std::vector<int> old_to_new(songs.size(), -1);
+    int removed = 0;
+
+    for (int i = 0; i < static_cast<int>(songs.size()); ++i)
+    {
+        std::wstring local_path;
+        int local_cue = 0;
+        if (GetPlainLocalKey(songs[i], local_path, local_cue))
+        {
+            auto it = bound_local_to_old_idx.find(MakeLocalTrackKey(local_path, local_cue));
+            if (it != bound_local_to_old_idx.end())
+            {
+                if (i == old_cur)
+                    redirected_old_cur = it->second;
+                ++removed;
+                continue;
+            }
+        }
+        old_to_new[i] = static_cast<int>(filtered.size());
+        filtered.push_back(std::move(songs[i]));
+    }
+
+    if (removed > 0)
+    {
+        songs = std::move(filtered);
+        if (cur_index != nullptr)
+        {
+            if (redirected_old_cur >= 0 && redirected_old_cur < static_cast<int>(old_to_new.size()) && old_to_new[redirected_old_cur] >= 0)
+                *cur_index = old_to_new[redirected_old_cur];
+            else if (*cur_index >= static_cast<int>(songs.size()))
+                *cur_index = songs.empty() ? 0 : static_cast<int>(songs.size()) - 1;
+        }
+    }
+    return removed;
+}
+
 void COnlineTrackManager::EnrichSongInfo(SongInfo& song) const
 {
     if (!IsOnlinePlaceholderUri(song.file_path))

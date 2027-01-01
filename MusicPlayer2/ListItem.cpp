@@ -5,6 +5,7 @@
 #include "FilePathHelper.h"
 #include "SongDataManager.h"
 #include "SongInfoHelper.h"
+#include "OnlinePlaylistSync.h"
 
 
 ListItem::ListItem(ListType _type, wstring _path, ListItem::ClassificationType _medialib_type)
@@ -38,7 +39,10 @@ wstring ListItem::GetTypeDisplayName() const
     switch (type)
     {
     case LT_FOLDER: return theApp.m_str_table.LoadText(L"TXT_FOLDER");
-    case LT_PLAYLIST: return theApp.m_str_table.LoadText(L"TXT_PLAYLIST");
+    case LT_PLAYLIST:
+        if (COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(path))
+            return theApp.m_str_table.LoadText(L"TXT_ONLINE_SYNCED_PLAYLIST");
+        return theApp.m_str_table.LoadText(L"TXT_PLAYLIST");
     case LT_MEDIA_LIB:
         switch (medialib_type)
         {
@@ -64,6 +68,8 @@ IconMgr::IconType ListItem::GetTypeIcon() const
     case LT_PLAYLIST:
         if (CRecentList::IsSpecPlaylist(*this, CRecentList::PT_FAVOURITE))
             return  IconMgr::IconType::IT_Favorite_On;
+        else if (COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(path))
+            return IconMgr::IconType::IT_Online;
         else
             return IconMgr::IconType::IT_Playlist;
     case LT_MEDIA_LIB:
@@ -123,6 +129,16 @@ wstring ListItem::GetDisplayName() const
     }
     ASSERT(FALSE);
     return wstring();
+}
+
+wstring ListItem::GetDisplayNameWithTag() const
+{
+    wstring name = GetDisplayName();
+    if (type == LT_PLAYLIST && COnlinePlaylistSyncMgr::GetInstance().IsSyncedPlaylist(path))
+    {
+        return theApp.m_str_table.LoadText(L"TXT_ONLINE_PLAYLIST_BADGE") + L" " + name;
+    }
+    return name;
 }
 
 wstring ListItem::GetLastTrackDisplayName() const
