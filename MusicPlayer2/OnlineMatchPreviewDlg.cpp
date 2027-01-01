@@ -1,5 +1,6 @@
 ﻿#include "stdafx.h"
 #include "OnlineMatchPreviewDlg.h"
+#include "OnlineBindMediaLibDlg.h"
 #include "OnlineTrackManager.h"
 #include "FilterHelper.h"
 #include "FilePathHelper.h"
@@ -170,8 +171,15 @@ void COnlineMatchPreviewDlg::RefreshRow(int row)
 
     if (!entry.manual_local_path.empty())
     {
-        CFilePathHelper fph(entry.manual_local_path);
-        m_list.SetItemText(row, 1, fph.GetFileName().c_str());
+        std::wstring disp = entry.manual_display_name;
+        if (disp.empty())
+        {
+            CFilePathHelper fph(entry.manual_local_path);
+            disp = fph.GetFileName();
+            if (entry.manual_cue_track > 0)
+                disp += L" [CUE #" + std::to_wstring(entry.manual_cue_track) + L"]";
+        }
+        m_list.SetItemText(row, 1, disp.c_str());
         m_list.SetItemText(row, 2, theApp.m_str_table.LoadText(L"TXT_ONLINE_MATCH_MANUAL").c_str());
         m_list.SetItemText(row, 3, entry.manual_local_path.c_str());
     }
@@ -232,6 +240,8 @@ void COnlineMatchPreviewDlg::OnBtnNextCandidate()
         return;
 
     entry.manual_local_path.clear();
+    entry.manual_cue_track = 0;
+    entry.manual_display_name.clear();
     entry.selected_candidate = (entry.selected_candidate + 1) % static_cast<int>(entry.candidates.size());
     entry.checked = true;
 
@@ -247,16 +257,17 @@ void COnlineMatchPreviewDlg::OnBtnBrowseLocal()
     if (row < 0 || row >= static_cast<int>(m_entries.size()))
         return;
 
-    std::wstring filter = FilterHelper::GetAudioFileFilter();
-    CFileDialog dlg(TRUE, nullptr, nullptr, OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST, filter.c_str(), this);
+    COnlineBindMediaLibDlg dlg(m_entries[row].online_song, this);
     if (dlg.DoModal() != IDOK)
         return;
 
-    std::wstring picked = dlg.GetPathName().GetString();
+    const std::wstring& picked = dlg.GetSelectedLocalPath();
     if (picked.empty())
         return;
 
     m_entries[row].manual_local_path = picked;
+    m_entries[row].manual_cue_track = dlg.GetSelectedCueTrack();
+    m_entries[row].manual_display_name = dlg.GetSelectedDisplayName();
     m_entries[row].checked = true;
 
     m_populating = true;

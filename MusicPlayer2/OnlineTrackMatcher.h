@@ -15,7 +15,9 @@ struct OnlineTrackMatchEntry
     SongInfo online_song;
     std::vector<OnlineMatchCandidate> candidates;  // 按分数降序排列（最多保留前 5 个）
     int selected_candidate{ -1 };                  // 当前选中的候选索引，-1 表示未选择
-    std::wstring manual_local_path;                // 用户手动浏览选择的本地文件路径
+    std::wstring manual_local_path;                // 用户手动选择的本地文件路径
+    int manual_cue_track{};                        // 用户手动选择 CUE 分轨时的音轨号
+    std::wstring manual_display_name;              // 用户手动选择项的展示名
     bool checked{ false };                         // 预览框默认是否勾选应用
 
     bool HasLocalSelection() const
@@ -36,7 +38,7 @@ struct OnlineTrackMatchEntry
     int GetSelectedCueTrack() const
     {
         if (!manual_local_path.empty())
-            return 0;
+            return manual_cue_track;
         if (selected_candidate >= 0 && selected_candidate < static_cast<int>(candidates.size()))
         {
             const auto& s = candidates[selected_candidate].local_song;

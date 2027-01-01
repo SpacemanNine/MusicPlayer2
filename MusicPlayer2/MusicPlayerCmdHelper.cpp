@@ -20,6 +20,7 @@
 #include "OnlineTrackManager.h"
 #include "OnlinePlaylistSync.h"
 #include "OnlinePlaceholderActionDlg.h"
+#include "OnlineBindMediaLibDlg.h"
 
 CMusicPlayerCmdHelper::CMusicPlayerCmdHelper(CWnd* pOwner)
     : m_pOwner(pOwner)
@@ -1321,17 +1322,17 @@ bool CMusicPlayerCmdHelper::BindOnlineTrackWithFileDialog(int track, bool play_a
     if (!COnlineTrackManager::IsOnlinePlaceholderUri(song.file_path))
         return false;
 
-    wstring filter = FilterHelper::GetAudioFileFilter();
-    CFileDialog fileDlg(TRUE, NULL, NULL, OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST, filter.c_str(), GetOwner());
-    if (fileDlg.DoModal() != IDOK)
+    COnlineBindMediaLibDlg pick_dlg(song, GetOwner());
+    if (pick_dlg.DoModal() != IDOK)
         return false;
 
-    wstring local_path = fileDlg.GetPathName().GetString();
+    wstring local_path = pick_dlg.GetSelectedLocalPath();
+    int cue_track = pick_dlg.GetSelectedCueTrack();
     if (local_path.empty() || !CCommon::FileExist(local_path))
         return false;
 
     wstring bound_uri = song.file_path;
-    COnlineTrackManager::GetInstance().SetBinding(bound_uri, local_path, 0, "manual");
+    COnlineTrackManager::GetInstance().SetBinding(bound_uri, local_path, cue_track, "manual");
     COnlineTrackManager::GetInstance().EnrichSongInfo(song);
     CPlayer::GetInstance().DeduplicateBoundLocalInCurrentPlaylist();
 
